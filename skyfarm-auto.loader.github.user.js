@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         SkyFarm Auto 載入器（GitHub 版）
 // @namespace    skyfarm-auto.github
-// @version      0.23.0
+// @version      0.24.0
 // @description  從 GitHub 載入浮島農場 SkyFarm 遊戲輔助；有 SHA-256 校驗，檔案內容和下面的雜湊不符就拒絕載入
 // @match        https://phoenixruby.github.io/skyfarm/*
-// @require      https://raw.githubusercontent.com/siuon/skyfarm-auto/95d1d2f6e90d83d56fbb13c001d7b048ab4dcd9d/skyfarm-auto.js#sha256=c5d6d49e38380e16e0ac127038f34fcbefdcac97468a6636793c791160b68070
+// @require      https://raw.githubusercontent.com/siuon/skyfarm-auto/5cfa4cbd18b149f24ff94f15c26db0308176020f/skyfarm-auto.js#sha256=bbf7bfbfce63739951223056b435c11ae4c3ef3aee2a59edda30c986de9794cf
 // @run-at       document-start
 // @noframes
 // @grant        none
