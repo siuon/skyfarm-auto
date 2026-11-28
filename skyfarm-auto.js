@@ -3,7 +3,7 @@
  *
  * 由 Tampermonkey 透過 @require 載入（設定見 skyfarm-auto.loader.user.js）。
  *
- * 功能（0.23.0）：
+ * 功能（0.24.0）：
  *   - Alt+Shift+S：跳出輸入框，輸入「這次要自動種植的作物」（中文名稱或代號皆可）
  *   - Alt+Shift+A：開啟／關閉自動功能（每次載入頁面一律預設 OFF，不會記住 ON）；
  *                  還沒設定作物就按開啟時，會先跳出輸入框，確認後才開始
@@ -73,6 +73,7 @@
  *          貓、狗、寵物鳥頭上出現「髒了」：點牠，在跳出的小選單按「梳毛」（貓）／「洗澡」（狗）／「洗羽毛」（鳥），好感度 +3。免費、不動倉庫。
  *          寵物鳥（S.birds40）只有白天、沒下雨下雪才飛出鳥屋（畫面上才點得到）；在鳥屋裡時腳本讀不到天氣與時間，所以點不到就隔 2 分鐘再看，
  *          別座島有髒鳥也先當成有事做、切過去看（鳥不在外面就退避）。
+ *          睡著的貓狗（晚上在窩裡）遊戲不讓人洗，腳本等牠醒了再洗（狀態列寫「在睡覺」），不繞過。別座島的睡眠紀錄是舊的、不拿來判斷：看到睡著了 10 分鐘內不為牠切回去。
  *          做法：讀遊戲每個畫面記下的 RT.critHit（目前這座島上可以點的東西），用遊戲的 worldToScreen 換成螢幕座標，呼叫遊戲的 meteorTap
  *          （只判斷點到哪隻動物，點空了不會當成點地圖）。多用兩個除錯入口：window.__farm.worldToScreen、window.__farm222.meteorTap。
  *          全島輪流時，別座島有老鼠、髒了的貓狗也算「有事做」，會切過去。絕不點垃圾站的格子（垃圾車在時那一下會變成「倒垃圾」）。
@@ -122,7 +123,7 @@
   'use strict';
 
   const NAME = 'SkyFarmAuto';
-  const VERSION = '0.23.0';
+  const VERSION = '0.24.0';
   const BADGE_ID = 'skyfarm-auto-badge';
   const PANEL_ID = 'skyfarm-auto-panel';
   const SETTINGS_PANEL_ID = 'skyfarm-auto-settings-panel';
@@ -265,6 +266,7 @@
   let petFoodBlockedUntil = 0; // 補寵物飼料沒成功時，暫停到什麼時候再試
   let petFoodHint = ''; // 寫在狀態列的原因
   let critterHint = ''; // 抓老鼠、替寵物梳毛沒成功時，寫在狀態列的原因
+  let napHint = ''; // 髒了的貓狗在睡覺：寫在狀態列（醒了再梳毛／洗澡）
   // 多座島（編號都從 0 起算）
   let islandSave = null; // 目前看到的存檔物件；換存檔就重設所有島嶼狀態
   let islandCount = 0;
@@ -844,6 +846,11 @@
   const groomId = (X) => 'groom:' + (isBirdPal(X) ? 'bird:' : '') + X.id;
   const groomWord = (X) => (isBirdPal(X) ? '洗羽毛' : X.kind === 'cat' ? '梳毛' : '洗澡');
   const BIRD_HIDDEN_RETRY_MS = 120000; // 鳥還在鳥屋裡（晚上、下雨下雪、餓了）：過這麼久再來看（別座島有髒鳥時才不會一直切過來白跑）
+  // 睡著的貓狗（晚上在窩裡）：遊戲不讓玩家洗睡著的（點牠只會開窩的選單），所以等牠醒了再洗，絕不繞過去。
+  // RT.petAg 只有「目前顯示的島」每個畫面才更新，別座島留著的是上次看到時的舊值，不能拿來判斷（否則晚上看過那座島之後，白天也永遠當成還在睡、永遠不洗）。
+  const petAsleep = (g, P) => !!(g.RT && g.RT.petAg && g.RT.petAg[P.id] && g.RT.petAg[P.id].sleep);
+  const PET_NAP_RETRY_MS = 600000; // 在某座島上看到牠睡著了：10 分鐘內不為了牠切回那座島（夜裡很長，不用一直切過去看）
+  const napUntil = new Map(); // 寵物 id → 這之前不為了牠切島（只影響「別座島有沒有事做」，目前這座島每個週期都直接看牠醒了沒）
 
   // 第 mi 座島上髒了的貓、狗、寵物鳥（只看狀態）。
   // 貓狗：牠的窩（den）在那座島；睡著的（晚上）點了沒反應，不算。
@@ -858,9 +865,7 @@
     for (const P of pets) {
       if (!P || (P.kind !== 'cat' && P.kind !== 'dog') || P.den == null) continue;
       if (!(P.aff2672 && P.aff2672.dirty === true)) continue;
-      const ag = g.RT && g.RT.petAg && g.RT.petAg[P.id];
-      if (ag && ag.sleep) continue;
-      if (Object.values(M.tiles).some((T) => T && T.uid === P.den)) out.push(P);
+      if (Object.values(M.tiles).some((T) => T && T.uid === P.den)) out.push(P); // 睡著沒有不在這裡判斷：見 petAsleep
     }
     for (const B of birds) {
       if (!B || B.id == null || B.house == null || B.hungry) continue;
@@ -955,6 +960,7 @@
   function critterJobs(g) {
     const hits = Array.isArray(g.RT && g.RT.critHit) ? g.RT.critHit : [];
     const jobs = [];
+    napHint = '';
     prunePreds(g);
     if (CONFIG.autoChasePredators && !tabHidden()) {
       for (const Pd of predsOn(g, g.S.cur, 0)) {
@@ -968,8 +974,13 @@
     }
     if (CONFIG.autoGroomPets) {
       for (const P of dirtyPetsOn(g, g.S.cur)) {
-        if (!critterFree(groomId(P))) continue;
         const bird = isBirdPal(P);
+        if (!bird && petAsleep(g, P)) { // 目前這座島的睡眠狀態是新的
+          if (!tabHidden()) napUntil.set(P.id, Date.now() + PET_NAP_RETRY_MS);
+          napHint = P.name + '髒了但在睡覺，醒了再' + groomWord(P);
+          continue;
+        }
+        if (!critterFree(groomId(P))) continue;
         if (hits.some((h) => (bird ? h.kind === 'bird2543' && h.B === P : h.kind === 'pet' && h.P === P))) jobs.push({ id: groomId(P), type: 'groom', pet: P });
         else if (bird && !tabHidden()) critterCd.set(groomId(P), { fails: 0, until: Date.now() + BIRD_HIDDEN_RETRY_MS }); // 鳥還在鳥屋裡：過一陣子再看（畫面沒更新時不算）
       }
@@ -981,7 +992,7 @@
   function critterWork(g, mi) {
     if (CONFIG.autoChasePredators && !tabHidden() && predsOn(g, mi, PRED_HOP_MIN_LEFT_MS).some(predFree)) return true;
     if (CONFIG.autoCatchRats && ratSpotsOn(g, mi).some((sp) => critterFree('rat:' + sp.key))) return true;
-    if (CONFIG.autoGroomPets && dirtyPetsOn(g, mi).some((P) => critterFree(groomId(P)))) return true;
+    if (CONFIG.autoGroomPets && dirtyPetsOn(g, mi).some((P) => critterFree(groomId(P)) && !((napUntil.get(P.id) || 0) > Date.now()))) return true;
     return false;
   }
 
@@ -1851,6 +1862,7 @@
     if (partsHint) hints.push('機器人耗材：' + partsHint);
     if (petFoodHint && !dry) hints.push('寵物飼料：' + petFoodHint);
     if (critterHint && !dry) hints.push('老鼠／寵物／天敵：' + critterHint);
+    if (napHint && !dry) hints.push(napHint);
 
     // 一次只用一種工具：抓蟲要「照顧」工具、播種／收成／魚池要「播種」工具、撿東西要「收成」工具、澆水要「澆水」工具。
     // 目前的工具還有事做就繼續用，做完才換，避免每個週期都來回切換；
@@ -2377,6 +2389,7 @@
       if (await critterStep(g, false)) return;
     } else {
       critterHint = '';
+      napHint = '';
     }
 
     // 機器人耗材磨完了：到充電樁面板換上（有備品免費換；沒備品才在設定允許、金幣夠時買 1 個）
@@ -2446,7 +2459,9 @@
       petFoodHint = '';
       critterCd.clear();
       predHopped.clear();
+      napUntil.clear();
       critterHint = '';
+      napHint = '';
       status = '啟動中';
       timer = setInterval(onTick, CONFIG.tickMs);
     } else {
@@ -3092,7 +3107,7 @@
       bool('autoCatchRats', '點老鼠抓掉', '農場的倉庫、垃圾站跑進老鼠時（9 級起），點畫面上的老鼠抓掉（同一處點 3 下抓 1 隻，免費）。老鼠每隻每小時偷吃 1 個作物和 1 個飼料、或咬破垃圾袋；養貓、貓頭鷹也會自動抓。只能點目前顯示的島（全島輪流會切過去）。'),
       bool('autoRescueAnimals', '救護受傷的家禽', '狐狸咬傷的家禽（頭上有繃帶，停產停長 1 小時）用「照顧」工具點一下就救護好，免費。用照顧工具點，萬一剛好自己好了也只是一句提示，不會收蛋、不會宰肉雞。全島輪流時，別座島有受傷的動物也會切過去。'),
       bool('autoChasePredators', '點天敵趕走', '黃鼠狼（偷蛋）、狐狸（咬傷家禽）、野狼（嚇到家畜）出現後只給 60 秒（有「警報」專長的狗在場 3 分鐘）就動手，腳本點牠 3 下趕走，免費。已經有狗在趕的不搶。全島輪流時，別座島出現天敵會立刻切過去。注意：遊戲畫面要有在更新才點得到，分頁在背景、最小化時不會動作。'),
-      bool('autoGroomPets', '貓狗鳥髒了就梳毛／洗澡', '貓、狗、寵物鳥頭上出現「髒了」時，點牠、按小選單的「梳毛」（貓）／「洗澡」（狗）／「洗羽毛」（鳥），免費、好感度 +3，髒的標記就消失。同一天第一次點到牠也會順便打招呼（好感度 +2）。睡著的（晚上）點了沒反應，會等醒了再點；鳥只有白天沒下雨下雪才飛出鳥屋，在鳥屋裡時點不到，會隔一陣子再看。'),
+      bool('autoGroomPets', '貓狗鳥髒了就梳毛／洗澡', '貓、狗、寵物鳥頭上出現「髒了」時，點牠、按小選單的「梳毛」（貓）／「洗澡」（狗）／「洗羽毛」（鳥），免費、好感度 +3，髒的標記就消失。同一天第一次點到牠也會順便打招呼（好感度 +2）。睡著的（晚上）點了沒反應（遊戲不讓人洗睡著的），會在狀態列寫「在睡覺」、等醒了再點；鳥只有白天沒下雨下雪才飛出鳥屋，在鳥屋裡時點不到，會隔一陣子再看。'),
       bool('autoFertilize', '長時間作物自動施有機肥', '還在長、生長時間夠長（見下一項）的作物，用「照顧」工具的「有機肥」施肥：每次種植 1 個、產量與生長速度各 +10%，作物仍是有機作物。只用倉庫現有的有機肥（來自堆肥桶），沒有就不施、不會去買；絕不用化肥。'),
       num('fertilizeMinMinutes', '生長時間至少幾分鐘才施肥', '有機肥數量有限（一台 Lv5 堆肥桶每小時約 3 個），留給生長時間長、單價高的作物。預設 180 分鐘（3 小時，水稻起）。肥料不夠分時，先給單次收成價值高的。', 1, 1440, '分鐘'),
       bool('fertilizeOtherCrops', '其他作物也施肥', '不是設定作物的其他作物，只要夠長也施有機肥。關閉＝只替設定的作物施肥。'),

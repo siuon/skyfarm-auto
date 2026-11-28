@@ -743,7 +743,10 @@ function attachWorld(env, o = {}) {
   };
   const denHere = (P) => P.den != null && Object.values(M.tiles).some((T) => T && T.uid === P.den);
   RT.petAg = RT.petAg || {};
-  for (const id of o.petSleep || []) RT.petAg[id] = { sleep: true };
+  const asleep = new Set(o.petSleep || []); // 真的在睡的寵物
+  for (const id of asleep) RT.petAg[id] = { sleep: true };
+  for (const id of o.petStaleSleep || []) RT.petAg[id] = { sleep: true }; // 舊值：上次看到那座島時在睡，現在其實醒著
+  world.setPetSleep = (id, v) => { if (v) asleep.add(id); else asleep.delete(id); };
   // 官方 stepPreds：時間到還沒被趕走＝得手（記下來，讓測試斷言「有沒有被偷」）；牠要打的動物不見了＝結束
   const settlePreds = () => {
     if (o.noSettle) return; // 測試用：不讓假遊戲自己結算天敵（官方 stepPreds 是遊戲迴圈在跑，腳本讀狀態時可能還沒結算）
@@ -771,6 +774,7 @@ function attachWorld(env, o = {}) {
         if (B.hungry || !Object.values(M.tiles).some((T) => T && T.t === 'deco' && T.id === 'bird_house' && T.uid === B.house)) continue;
         hits.push({ x: 500 + 25 * (hits.length % 4), y: 140, r: 13, kind: 'bird2543', B });
       }
+      for (const P of S.pets) if (denHere(P)) RT.petAg[P.id] = { sleep: asleep.has(P.id) }; // 目前這座島：睡眠狀態是新的
       for (const P of S.pets) if (denHere(P)) hits.push({ x: 300 + 25 * ((Number(P.id) || 0) % 5), y: 90, r: 14, kind: 'pet', P });
       return hits;
     },
