@@ -231,6 +231,18 @@ test('設定 predators.rescueTools：受傷的動物用「照顧」或「收成�
   assert.ok(CFG.care && CFG.care.options && CFG.care.options.catch, '照顧工具有「捉蟲」選項（腳本救護時選的）');
 });
 
+test('設定 trash 與集塵袋：垃圾費／回收獎勵（腳本估倒垃圾的錢）、垃圾車時間、逾期代收；集塵袋是基座的耗材', () => {
+  const T = CFG.trash;
+  assert.ok(T && T.fees, '要有 trash.fees');
+  for (const k of ['generalPerBag', 'sewagePer100Drops', 'recycleRewardPerBag']) assert.ok(isNum(T.fees[k]), 'fees.' + k);
+  assert.equal(T.trucks.arrive, '16:00', '垃圾車幾點來（README 與設定說明寫 16:00）');
+  assert.ok(isNum(T.overdue.daysWithoutDumping) && isNum(T.overdue.multiplier), '逾期代收規則');
+  const D = CFG.consumables.parts.dustbag;
+  assert.ok(D && isNum(D.price) && D.price > 0 && Array.isArray(D.for) && D.for.includes('sweeper_dock'), '集塵袋（掃地機器人基座）');
+  assert.ok(CFG.buildings.sweeper_dock && CFG.buildings.trash_station, '基座、垃圾站是建築');
+  assert.ok(CFG.buildings.shop, '浮島雜貨店是建築（building shop）');
+});
+
 test('設定 care.org（有機肥）：用倉庫的 organic_fert、每次種植 1 個、仍是有機作物；化肥則會讓作物失去有機身分且要花錢（腳本絕不用）', () => {
   const O = CFG.care.options.org;
   assert.ok(O, '照顧工具要有「有機肥」選項（id=org）');

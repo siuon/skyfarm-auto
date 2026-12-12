@@ -45,6 +45,8 @@ function attachWorld(env, o = {}) {
   }
   const RT = { mv: null, agents: Object.assign({}, o.agents || {}), pick53: null, lastAnimalTap: null, lastAnimalTapAt: 0 };
   let M = S.maps[S.cur]; // 目前顯示的那座島（切島時換掉）
+  if (o.trash) S.trash = JSON.parse(JSON.stringify(o.trash)); // 官方 S.trash（isl[島].pile＝地上堆的垃圾）
+  const trucksHereFake = (mi) => o.trucksHere === true || (Array.isArray(o.trucksHere) && o.trucksHere.includes(mi));
   const edgeFence = new Set(o.edgeFence || []);
   const ckIds = new Set(o.ckIds || ['egg_hen']);
   const cap = o.cap ?? 100;
@@ -62,6 +64,7 @@ function attachWorld(env, o = {}) {
     shopBuys: [], // 飼料商店買了什麼 [品項, 數量]
     askShown: 0, askCancelled: 0, askLog: [], // 購買確認視窗：跳出幾次、按了取消幾次、每次的標題與價格
     ratsCaught: 0, ratTaps: [], petTaps: [], groomed: [], petStrokes: 0, taps: [], frame: 0, // 點動物：抓到幾隻老鼠、每次點到的老鼠地點／寵物、梳過的寵物、所有 meteorTap 的螢幕座標
+    dumps: [], trashPanels: 0, // 倒垃圾：每次倒了哪座站、金幣增減；車不在時點垃圾站開出的面板數
     rescued: [], rescueTools: [], careOnAnimal: 0, // 救護：被救護好的格子、當時用的工具；照顧工具點到沒受傷動物的次數（官方只跳一句提示）
     predTaps: [], predHits: [], rainbowCoins: 0, // 點天敵：每一下點到哪隻（id）、得手的天敵（時間到沒被趕走）、被彩虹吃掉的點擊領到的金幣
   };
@@ -196,6 +199,7 @@ function attachWorld(env, o = {}) {
     rebuildSeedTray();
   }
   world.rebuildSeedTray = rebuildSeedTray;
+  world.setTrucksHere = (v) => { o.trucksHere = v; }; // 測試用：垃圾車停到哪座島（true＝每座）
   world.setBirdsIn = (v) => { o.birdsIn = v; }; // 測試用：鳥回鳥屋（晚上、下雨下雪）／飛出來
   addTray('catch', () => { S.sel.care = 'catch'; });
   addTray('org', () => { S.sel.care = 'org'; });
@@ -207,6 +211,7 @@ function attachWorld(env, o = {}) {
   // ───── 小選單（#pick53）─────
   function showPopup(buttons, k) {
     pop.hidden = false;
+    RT.pop272 = win.performance.now();
     pop.children = [];
     pop._q1.clear();
     for (const [sel, el] of buttons) { pop.q1(sel, el); pop.appendChild(el); }
@@ -223,7 +228,8 @@ function attachWorld(env, o = {}) {
     const b = new FakeEl(doc, 'button');
     b.dataset[attr] = val;
     if (off) b.classList.add('off61');
-    b.onclick = () => { closePopup(); fn(); };
+    // 官方 2.72（g272）：小選單剛跳出來 350 毫秒內的點擊不算（RT.pop272＝跳出的時間）；o.noPopGuard 可以關掉
+    b.onclick = () => { if (!o.noPopGuard && win.performance.now() - (RT.pop272 || -1e9) < 350) { world.guardedClicks = (world.guardedClicks || 0) + 1; return; } closePopup(); fn(); };
     return b;
   };
 
@@ -375,6 +381,19 @@ function attachWorld(env, o = {}) {
       showPopup([['button[data-oe2543="tile"]', mkBtn('oe2543', 'tile', () => { world.efSkip = true; try { actCore(x, y); } finally { world.efSkip = false; } })]], k);
       return;
     }
+    if (T && T.t === 'building' && T.id === 'trash_station' && (tool === 'hand' || tool === 'seed')) {
+      if (trucksHereFake(S.cur) && !o.dumpOpensPanel) { // o.dumpOpensPanel：點的那一刻遊戲認為車不在（開面板）
+        if (o.dumpBroken) return;
+        const isl = S.trash && S.trash.isl && S.trash.isl[S.cur];
+        const P = (isl && isl.pile) || {};
+        const gb = (T.g || 0) + (P.g || 0), rb = (T.r || 0) + (P.r || 0), sd = (T.s || 0) + (P.s || 0);
+        const money = Math.round(rb * 5 - gb * 5 - sd / 100);
+        S.player.coins += money; T.g = 0; T.r = 0; T.s = 0; if (isl) isl.pile = { g: 0, r: 0, s: 0 };
+        world.dumps.push({ k, money });
+      } else { world.trashPanels += 1; modal.hidden = false; modalTitle.textContent = '垃圾站'; }
+      return;
+    }
+    if (T && T.t === 'building' && T.id === 'shop') { if (!['store', 'remove', 'move'].includes(tool)) openShopModal(); return; }
     if (T && T.t === 'building' && !['store', 'remove'].includes(tool)) { openUnitPanel(T.id); return; }
     if (tool === 'care') { // 照顧工具
       if (T && T.t === 'soil' && T.crop) {
@@ -505,6 +524,10 @@ function attachWorld(env, o = {}) {
         if (take('part_' + u.needPart, 1)) { u.needPart = null; u.wear = {}; }
       }
     }
+    for (const Mx of S.maps) for (const k in Mx.tiles) {
+      const T = Mx.tiles[k];
+      if (T && T.t === 'building' && T.id === 'sweeper_dock' && T.needBag && take('part_dustbag', 1)) { T.needBag = false; T.bagUse = 0; world.bagSwaps = (world.bagSwaps || 0) + 1; }
+    }
   }
   world.fitPartsNow = fitPartsNow;
   function clearUnitPanel() {
@@ -545,6 +568,7 @@ function attachWorld(env, o = {}) {
     // 「耗材」卡片：這種充電樁的機器人用到的耗材，各有「買 1／5／10」
     const kinds = Object.keys(CFG.robots.kinds).filter((k) => CFG.robots.kinds[k].base === base);
     const ids = Object.keys(PARTS()).filter((id) => PARTS()[id].for.some((k) => kinds.includes(k)));
+    if (base === 'sweeper_dock' && PARTS().dustbag && !ids.includes('dustbag')) ids.push('dustbag');
     if (ids.length) {
       doc.q1('#modalBody .partcard', new FakeEl(doc, 'div'));
       for (const id of ids) {
@@ -576,7 +600,7 @@ function attachWorld(env, o = {}) {
   }
   world.feedPetsNow = feedPetsNow;
   function clearShop() {
-    for (const m of [doc._q1, doc._qa]) for (const key of Array.from(m.keys())) if (key.startsWith('#modalBody button[data-buy="')) m.delete(key);
+    for (const m of [doc._q1, doc._qa]) for (const key of Array.from(m.keys())) if (key.startsWith('#modalBody button[data-buy')) m.delete(key);
   }
   function renderShop() {
     clearShop();
@@ -594,13 +618,41 @@ function attachWorld(env, o = {}) {
           });
         };
         doc.q1('#modalBody button[data-buy="' + id + '"][data-q="' + q + '"]', b);
+        if (!doc._q1.has('#modalBody button[data-buy]')) doc.q1('#modalBody button[data-buy]', b); // 店裡有任何「買」按鈕（腳本用來確認店真的開了）
       }
     }
   }
   const tabShop = new FakeEl(doc, 'button');
   tabShop.dataset.k = 'shop';
   tabShop.onclick = () => { tabShop.classList.add('on'); renderShop(); };
-  doc.q1('#modalTabs button[data-k="shop"]', tabShop);
+  if (o.shopTab) doc.q1('#modalTabs button[data-k="shop"]', tabShop); // 舊版遊戲（2.70 以前）：倉庫裡的「飼料商店」分頁
+  // 2.70 起：「浮島雜貨店」——點店舖、或倉庫 → 裝飾倉庫 →「進去逛逛」，打開的畫面和飼料商店一樣（標題「浮島雜貨店」、分頁藏起來）
+  S.buildStore = Object.assign({}, o.buildStore || {});
+  const shopPlaced = S.maps.some((Mx) => Object.values(Mx.tiles).some((T) => T && T.t === 'building' && T.id === 'shop'));
+  if (S.buildStore.shop === undefined && !o.shopTab && !shopPlaced) S.buildStore.shop = 1; // 舊存檔送的那間一開始在倉庫
+  const modalTabs = doc.register('modalTabs', new FakeEl(doc, 'div'));
+  world.shopOpens = 0;
+  const openShopModal = () => {
+    if (o.shopBroken) return; // 測試用：店開不起來
+    world.shopOpens += 1;
+    modal.hidden = false;
+    modalTitle.textContent = '浮島雜貨店';
+    modalTitle.dataset.real = '倉庫';
+    modalTabs.hidden = true;
+    renderShop();
+  };
+  world.openShopModal = openShopModal;
+  const tabDeco = new FakeEl(doc, 'button');
+  tabDeco.dataset.k = 'deco';
+  const visit = new FakeEl(doc, 'button');
+  visit.dataset.vs270 = '';
+  visit.onclick = () => openShopModal();
+  tabDeco.onclick = () => {
+    tabDeco.classList.add('on');
+    if (S.buildStore.shop > 0 && !o.noVisitCard) doc.q1('#modalBody [data-vs270]', visit);
+  };
+  if (!o.shopTab) doc.q1('#modalTabs button[data-k="deco"]', tabDeco);
+  const clearDeco = () => { tabDeco.classList.remove('on'); doc._q1.delete('#modalBody [data-vs270]'); modalTabs.hidden = false; delete modalTitle.dataset.real; };
 
   // ───── 倉庫視窗與批次賣出（腳本用 DOM 操作這一段）─────
   const ui = {
@@ -724,7 +776,7 @@ function attachWorld(env, o = {}) {
     doc.q1('#modalBody tr[data-bs259] input.cb259', ui.rows.length ? ui.rows[0].cb : null);
     refreshBar();
   };
-  modalClose.onclick = () => { modal.hidden = true; modalTitle.textContent = ''; clearUnitPanel(); clearShop(); tabShop.classList.remove('on'); };
+  modalClose.onclick = () => { modal.hidden = true; modalTitle.textContent = ''; clearUnitPanel(); clearShop(); tabShop.classList.remove('on'); clearDeco(); };
 
   // ───── 畫面上的老鼠與寵物（官方 2.68.1：每個畫面重建 RT.critHit；worldToScreen、meteorTap 是遊戲的除錯入口）─────
   // 世界座標 → 螢幕座標故意平移一個固定量，確認腳本真的有換算（不是直接拿世界座標去點）。
@@ -832,6 +884,7 @@ function attachWorld(env, o = {}) {
     win.__farm222 = { meteorTap: (x, y) => meteorTap(x, y) };
   }
   win.__farm218 = { CFG, inMap: () => true };
+  if (!o.noTruckApi) win.__farm2688 = { trucksHere65: (mi) => trucksHereFake(mi) };
   return world;
 }
 

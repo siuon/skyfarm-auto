@@ -172,14 +172,70 @@ test('玩家勾過「以後不再詢問」（遊戲不跳確認視窗）：按�
   assert.deepEqual(ctx.world.shopBuys, [['dog_food', 10]]);
 });
 
-test('找不到「飼料商店」分頁或按鈕（遊戲改版）：不丟錯、關掉倉庫、暫停後再試', async () => {
-  const ctx = farm({ pets: [dog()] });
-  const orig = ctx.doc.querySelector.bind(ctx.doc);
-  ctx.doc.querySelector = (sel) => (sel === '#modalTabs button[data-k="shop"]' ? null : orig(sel));
+test('找不到浮島雜貨店的入口（遊戲改版：裝飾倉庫沒有「進去逛逛」）：不丟錯、關掉倉庫、暫停後再試', async () => {
+  const ctx = farm({ pets: [dog()], noVisitCard: true });
   await run(ctx, 4);
   assert.equal(ctx.t.enabled, true, '不是未知錯誤，不會關掉自動功能');
   assert.equal(ctx.world.modal.hidden, true);
-  assert.match(ctx.t.status, /找不到倉庫的「飼料商店」分頁/);
+  assert.match(ctx.t.status, /裝飾倉庫裡找不到「進去逛逛」/);
+  assert.deepEqual(ctx.world.shopBuys, []);
+});
+
+// ───── 浮島雜貨店（遊戲 2.70 起：飼料商店從倉庫分頁搬到一間店舖；2026-12-12 使用者回報「餓了沒處理」就是找不到分頁）─────
+
+test('雜貨店還收在倉庫：倉庫 → 裝飾倉庫 →「進去逛逛」→ 買飼料 → 關掉', async () => {
+  const ctx = farm({ pets: [dog()] });
+  await run(ctx, 4);
+  assert.deepEqual(ctx.world.shopBuys, [['dog_food', 10]]);
+  assert.equal(ctx.world.shopOpens, 1);
+  assert.equal(ctx.world.modal.hidden, true, '視窗關掉了');
+});
+
+test('雜貨店放在這座島：點店舖進去買（不開倉庫）', async () => {
+  const ctx = farm({ pets: [dog()], tiles: { '4,4': { t: 'building', id: 'shop' } } });
+  await run(ctx, 4);
+  assert.deepEqual(ctx.world.shopBuys, [['dog_food', 10]]);
+  assert.equal(ctx.world.storageUI.opens, 0, '沒有開倉庫');
+  assert.ok(ctx.world.acts.some((a) => a.k === '4,4'), '點了店舖');
+});
+
+test('雜貨店放在這座島、玩家拿著「建造」工具：先切到收成工具再點店舖', async () => {
+  const ctx = farm({ pets: [dog()], tiles: { '4,4': { t: 'building', id: 'shop' } }, sel: { tool: 'build' } });
+  await run(ctx, 5);
+  assert.deepEqual(ctx.world.shopBuys, [['dog_food', 10]]);
+  assert.ok(ctx.world.acts.filter((a) => a.k === '4,4').every((a) => a.tool === 'hand'));
+});
+
+test('雜貨店放在別座島：全島輪流切過去買，買完回家島', async () => {
+  const ctx = farm({ pets: [dog()], maps: [{ tiles: { '4,4': { t: 'building', id: 'shop' } } }] });
+  await run(ctx, 14);
+  assert.deepEqual(ctx.world.shopBuys, [['dog_food', 10]]);
+  assert.ok(ctx.world.switches.includes(1));
+  assert.equal(ctx.world.S.cur, 0);
+});
+
+test('雜貨店放在別座島、「只做這座」模式：不切島、不開倉庫，標籤說明', async () => {
+  const ctx = farm({ pets: [dog()], maps: [{ tiles: { '4,4': { t: 'building', id: 'shop' } } }] }, { flags: { islandMode: 'current' } });
+  await run(ctx, 4);
+  assert.deepEqual(ctx.world.shopBuys, []);
+  assert.deepEqual(ctx.world.switches, []);
+  assert.equal(ctx.world.storageUI.opens, 0);
+  assert.match(ctx.t.status, /浮島雜貨店在第 2 座島，切過去才買得到飼料/);
+});
+
+test('雜貨店不在島上也不在倉庫（賣掉了？）：不亂開，標籤說明、暫停後再試', async () => {
+  const ctx = farm({ pets: [dog()], buildStore: { shop: 0 } });
+  await run(ctx, 4);
+  assert.deepEqual(ctx.world.shopBuys, []);
+  assert.equal(ctx.world.modal.hidden, true);
+  assert.match(ctx.t.status, /找不到浮島雜貨店/);
+});
+
+test('舊版遊戲（倉庫還有「飼料商店」分頁）：照舊用分頁買', async () => {
+  const ctx = farm({ pets: [dog()], shopTab: true });
+  await run(ctx, 4);
+  assert.deepEqual(ctx.world.shopBuys, [['dog_food', 10]]);
+  assert.equal(ctx.world.shopOpens, 0, '沒走雜貨店');
 });
 
 // ───── 和其他流程的關係 ─────

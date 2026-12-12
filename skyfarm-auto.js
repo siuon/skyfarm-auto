@@ -3,7 +3,7 @@
  *
  * 由 Tampermonkey 透過 @require 載入（設定見 skyfarm-auto.loader.user.js）。
  *
- * 功能（0.24.0）：
+ * 功能（0.25.0）：
  *   - Alt+Shift+S：跳出輸入框，輸入「這次要自動種植的作物」（中文名稱或代號皆可）
  *   - Alt+Shift+A：開啟／關閉自動功能（每次載入頁面一律預設 OFF，不會記住 ON）；
  *                  還沒設定作物就按開啟時，會先跳出輸入框，確認後才開始
@@ -56,7 +56,8 @@
  *          絕不勾「以後不再詢問」（那會改你的遊戲設定）。一次最多買 4 個。面板是用「收成」工具點充電樁開的，做完一定關掉，
  *          只能換有充電樁的這座島的畫面；絕不碰「買機器人」「升級」等其他按鈕。
  *      11. 貓、狗餓了（CONFIG.autoBuyPetFood）：貓、狗不能點牠餵食，牠們自己從倉庫扣狗飼料／貓飼料，沒有就餓著。
- *          所以腳本保持庫存：庫存低於「隻數 × petFoodLowPerPet」或有寵物餓著，就開倉庫 → 飼料商店 → 買 10 份
+ *          所以腳本保持庫存：庫存低於「隻數 × petFoodLowPerPet」或有寵物餓著，就進「浮島雜貨店」（遊戲 2.70 起的店舖；店在這座島就點店舖、
+ *          還在倉庫就從「裝飾倉庫」的「進去逛逛」進去、放在別座島就切過去；舊版遊戲用倉庫的「飼料商店」分頁）→ 買 10 份
  *          （補到每隻 petFoodTargetPerPet 份，一次最多買 5 次；會花金幣，買完要剩 minCoinsAfterBuyPetFood 以上、倉庫放得下）。
  *          遊戲先跳「確定要買嗎？」，核對標題、價格、金幣才按「確定購買」，絕不勾「以後不再詢問」。
  *      12. 堆肥桶（CONFIG.autoCompost，預設開，可以有很多個、每座島都行）：桶有空位、倉庫的便便（4）與雜草（2）夠一批就投料，
@@ -88,6 +89,9 @@
  *          遊戲的規則：用「收成」或「照顧」工具點受傷的動物，一律只做「救護」（免費、立刻恢復），不會收蛋、不會餵、不會出貨。
  *          腳本用「照顧」工具（捉蟲選項）點：萬一剛好自己好了，照顧工具點動物只會跳一句提示，不像收成工具會收蛋、宰肉雞。
  *          受傷的動物不排收產物、餵食、出貨（點了只會救護）。全島輪流時，別座島有受傷的動物也算「有事做」。野狼嚇到的家畜沒有點一下就好的辦法，只能等或靠狗。
+ *      17. 垃圾車來時倒垃圾（CONFIG.autoDumpTrash，預設開）：每天 16:00 起垃圾車輪流停靠各島，停妥在這座島時用收成工具點垃圾站倒（要付垃圾費，
+ *          倒完至少留 minCoinsAfterDumpTrash）；不倒的話 3 天後被代收、費用 ×3。車不在時絕不點垃圾站。掃地機器人基座「換集塵袋」時在面板買 1 個（autoSwapParts）。
+ *       遊戲 2.72 起小選單剛跳出來 350 毫秒內點不算：腳本點小選單按鈕前都先等過（popReady）。
  *       以下三項會用到你的資源，預設關閉，要用請改 CONFIG：
  *          autoWaterTrees（果樹也澆雨水）、autoFeedFish（用倉庫現有的飼料餵魚，不會自動買）、
  *          autoLoadMachines（其他機器自動投料，只投 loadMachineIds 裡的機器，成品庫存有上限；不含堆肥桶）
@@ -123,7 +127,7 @@
   'use strict';
 
   const NAME = 'SkyFarmAuto';
-  const VERSION = '0.24.0';
+  const VERSION = '0.25.0';
   const BADGE_ID = 'skyfarm-auto-badge';
   const PANEL_ID = 'skyfarm-auto-panel';
   const SETTINGS_PANEL_ID = 'skyfarm-auto-settings-panel';
@@ -198,6 +202,8 @@
     petFoodTargetPerPet: 10, // 補貨補到每隻這麼多份（一次買 10 份，一次最多買 5 次）
     minCoinsAfterBuyPetFood: 100, // 買飼料後至少要剩多少金幣
     petFoodRetryMs: 60000, // 補貨沒成功（金幣不夠、倉庫沒空位…）時，隔多久才再試一次
+    autoDumpTrash: true, // 垃圾車（每天 16:00）停在這座島時，用「收成」工具點垃圾站倒垃圾（一般垃圾每袋 5 金幣、資源回收每袋 +5）；不倒的話 3 天後被代收、費用 ×3
+    minCoinsAfterDumpTrash: 100, // 倒完垃圾至少要剩多少金幣
 
     // 多座島：遊戲裡所有島一直在運作，但點擊只作用在畫面上那座；全島輪流時腳本自己點「農場 N」切島
     islandMode: 'all', // 'all'＝腳本自己切島、輪流處理有事做的島；'current'＝只處理畫面上這座（Alt+Shift+F 切換）
@@ -250,7 +256,7 @@
 
   const newStats = () => ({
     harvest: 0, plant: 0, water: 0, pest: 0, pick: 0, sellRuns: 0,
-    clean: 0, fruit: 0, fish: 0, machine: 0, feed: 0, honey: 0, meat: 0, parts: 0, hops: 0, petFood: 0, fert: 0, rat: 0, groom: 0, chase: 0, rescue: 0,
+    clean: 0, fruit: 0, fish: 0, machine: 0, feed: 0, honey: 0, meat: 0, parts: 0, hops: 0, petFood: 0, fert: 0, rat: 0, groom: 0, chase: 0, rescue: 0, dump: 0,
   });
   let stats = newStats();
   const wetting = new Set(); // 正在澆到目標濕度的格子（避免在門檻附近來回澆）
@@ -265,6 +271,8 @@
   let partsHint = '';
   let petFoodBlockedUntil = 0; // 補寵物飼料沒成功時，暫停到什麼時候再試
   let petFoodHint = ''; // 寫在狀態列的原因
+  let dumpHint = ''; // 倒垃圾沒成功的原因
+  const dumpBlocked = new Map(); // 垃圾站（島:格子）→ 倒垃圾沒成功時，暫停到什麼時候再試
   let critterHint = ''; // 抓老鼠、替寵物梳毛沒成功時，寫在狀態列的原因
   let napHint = ''; // 髒了的貓狗在睡覺：寫在狀態列（醒了再梳毛／洗澡）
   // 多座島（編號都從 0 起算）
@@ -690,6 +698,18 @@
         out.push({ kind, base: K.base, part: u.needPart, unit: u, manual: !!P.manualSwap });
       }
     }
+    // 掃地機器人的基座（sweeper_dock）：集塵袋用滿了（T.needBag）就停工，頭上顯示「換集塵袋」。倉庫有備品時遊戲每一步自己換上，
+    // 所以會看到這個的時候一定是倉庫沒有集塵袋 → 到基座面板的「耗材」卡片買 1 個（遊戲買了立刻換上）。每座基座一筆（買 1 個換 1 座）
+    if (parts.dustbag) {
+      for (const M of S.maps || []) {
+        for (const k in (M && M.tiles) || {}) {
+          const T = M.tiles[k];
+          if (T && T.t === 'building' && T.id === 'sweeper_dock' && T.needBag === true) {
+            out.push({ kind: 'sweeper', base: 'sweeper_dock', part: 'dustbag', unit: null, manual: false });
+          }
+        }
+      }
+    }
     return out;
   }
 
@@ -1050,6 +1070,7 @@
         return pop && !pop.hidden ? pop.querySelector('button[data-af2672="bath"]') : null;
       }, 800);
       if (!btn) return { ok: false, why: P.name + '的小選單裡沒有「' + word + '」按鈕' };
+      await popReady(g);
       btn.click();
       await sleep(100);
     } finally {
@@ -1099,6 +1120,93 @@
     return true;
   }
 
+  // ───────────────────────── 垃圾車來時倒垃圾 ─────────────────────────
+  //
+  // 遊戲的規則（CFG.trash）：每天 16:00（電腦的時間）飛天垃圾車和資源回收車從第 1 座島開始輪流停靠（有垃圾的島才停；3 座以上每座約 10 分鐘），
+  // 但它們只收「有人倒」的：倒垃圾／資源回收機器人搬，或玩家在車停著時用「收成」（或播種）工具點垃圾站（handDump）。
+  // 都沒有的話，3 天沒倒（或滿了堆在外面 1 天）車子就派機器人代收：垃圾和污水 ×3、資源回收也改成每袋收 10（2026-12-12 使用者問「已 n 天未倒垃圾」就是這個）。
+  // 倒垃圾要付錢：一般垃圾每袋 5、污水每 100 滴 1；資源回收每袋 +5。遊戲付款時不檢查金幣夠不夠，所以腳本先估好、守金幣底線。
+  // 車有沒有停在這座島：遊戲的除錯入口 window.__farm2688.trucksHere65(島, 時間)（停妥才算）。找不到就不倒（絕不在車不在時點垃圾站：那會開垃圾站面板）。
+  const DUMP_RETRY_MS = 60000;
+  const trucksApi = () => {
+    const a = window.__farm2688;
+    return a && typeof a.trucksHere65 === 'function' ? a : null;
+  };
+  // 估這次倒垃圾的錢（負數＝要付）：那座站的垃圾＋（同一座島第一座站會順便帶走地上堆的）
+  function dumpEstimate(g, mi, T, withPile) {
+    const F = (g.CFG.trash && g.CFG.trash.fees) || {};
+    const isl = g.S.trash && g.S.trash.isl && g.S.trash.isl[mi];
+    const P = (withPile && isl && isl.pile) || {};
+    const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+    const gb = num(T.g) + num(P.g), rb = num(T.r) + num(P.r), sd = num(T.s) + num(P.s);
+    return { load: gb + rb + sd / 100, money: Math.round(rb * (F.recycleRewardPerBag || 5) - gb * (F.generalPerBag || 5) - (sd / 100) * (F.sewagePer100Drops || 1)) };
+  }
+  // 第 mi 座島上「車停著、有東西可以倒」的垃圾站（只看狀態）
+  function dumpJobs(g, mi) {
+    const api = trucksApi();
+    if (!CONFIG.autoDumpTrash || !api) return [];
+    let here = false;
+    try {
+      here = !!api.trucksHere65(mi, Date.now());
+    } catch (e) {
+      here = false;
+    }
+    if (!here) return [];
+    const M = g.S.maps[mi];
+    const out = [];
+    let first = true;
+    for (const k in (M && M.tiles) || {}) {
+      const T = M.tiles[k];
+      if (!T || T.t !== 'building' || T.id !== 'trash_station') continue;
+      const est = dumpEstimate(g, mi, T, first); // 保守估：地上堆的算在第一座
+      first = false;
+      if (!(est.load > 0.01)) continue;
+      if (dumpBlocked.get(mi + ':' + k) > Date.now()) continue;
+      out.push({ mi, k, T, est });
+    }
+    return out;
+  }
+  async function dumpFlow(g, job) {
+    const { S } = g;
+    const id = job.mi + ':' + job.k;
+    let why = '';
+    try {
+      if (job.est.money < 0 && S.player.coins + job.est.money < CONFIG.minCoinsAfterDumpTrash) {
+        why = '垃圾車來了，倒垃圾要 ' + -job.est.money + ' 金幣，倒完要剩 ' + CONFIG.minCoinsAfterDumpTrash + ' 以上才倒';
+        return;
+      }
+      const api = trucksApi();
+      if (!api || !api.trucksHere65(S.cur, Date.now())) return; // 車剛好走了：不點（那會開垃圾站面板）
+      const before = dumpEstimate(g, S.cur, job.T, false).load;
+      const coins0 = S.player.coins;
+      const [x, y] = job.k.split(',').map(Number);
+      g.act(x, y);
+      await sleep(150);
+      const panelOpen = isModalOpen();
+      if (panelOpen) { // 沒倒成、遊戲改開了垃圾站面板（車不算在這裡？）：收掉
+        const panelClose = $('modalClose');
+        if (panelClose) panelClose.click();
+        why = '點了垃圾站但沒有倒成（遊戲開了垃圾站面板）';
+        return;
+      }
+      if (!(dumpEstimate(g, S.cur, job.T, false).load < before - 0.001)) {
+        why = '點了垃圾站但垃圾沒有變少';
+        return;
+      }
+      stats.dump += 1;
+      lastActionAt = Date.now();
+      log('倒垃圾，金幣 ' + (S.player.coins - coins0 >= 0 ? '+' : '') + (S.player.coins - coins0));
+    } finally {
+      if (why) {
+        dumpBlocked.set(id, Date.now() + DUMP_RETRY_MS);
+        dumpHint = why;
+      } else {
+        dumpBlocked.delete(id);
+        dumpHint = '';
+      }
+    }
+  }
+
   // ───────────────────────── 寵物飼料（貓、狗）─────────────────────────
   //
   // 貓、狗沒有「點牠餵食」這回事：時間到了（狗每 6 小時、貓每 8 小時，貪吃的貓 6 小時，幼犬幼貓加倍快），
@@ -1132,7 +1240,58 @@
     return out;
   }
 
-  // 開倉庫 → 飼料商店 → 買 10 份（可能多次）→ 關掉。無論如何結束，只要是我們開的視窗就一定關掉。
+  // 遊戲 2.70 起「飼料商店」從倉庫的分頁搬到「浮島雜貨店」：一間 1×1 的店舖（building 'shop'，整座農場只有一間），
+  // 可以放在任何一座島，也可能還收在倉庫裡（舊存檔送的那間一開始就在倉庫）。打開的畫面、按鈕、購買確認都和原本的飼料商店一樣。
+  // 進店的方式：① 店在這座島上 → 點店舖；② 店還在倉庫 → 倉庫 →「裝飾倉庫」→ 最上面那張「進去逛逛」；
+  // ③ 店放在別座島 → 要切過去才進得去（全島輪流時那座島算「有事做」）。舊版遊戲（倉庫還有「飼料商店」分頁）照舊用分頁。
+  function shopSpot(g) {
+    const maps = g.S.maps || [];
+    for (let mi = 0; mi < maps.length; mi++) {
+      const M = maps[mi];
+      for (const k in (M && M.tiles) || {}) {
+        const T = M.tiles[k];
+        if (T && T.t === 'building' && T.id === 'shop') return { mi, k };
+      }
+    }
+    return null;
+  }
+  const shopOpenNow = () => {
+    if (!isModalOpen() || !document.querySelector('#modalBody button[data-buy]')) return false;
+    const h = $('modalTitle');
+    return modalTitle() === '浮島雜貨店' || !!(h && h.dataset && h.dataset.real === '倉庫' && $('modalTabs') && $('modalTabs').hidden);
+  };
+  // 進店；回傳 { ok, opened（有沒有開出我們自己的視窗）, why }
+  async function openShop(g) {
+    const { S } = g;
+    const spot = shopSpot(g);
+    if (spot && spot.mi === S.cur) {
+      const [x, y] = spot.k.split(',').map(Number);
+      g.act(x, y); // 點店舖（收成／播種／澆水／照顧工具都行，收回／剷除／搬移不行）
+      const ok = !!(await waitFor(shopOpenNow, 1500));
+      return { ok, opened: isModalOpen(), why: ok ? '' : '點了浮島雜貨店但沒有打開' };
+    }
+    if (spot) return { ok: false, opened: false, why: '浮島雜貨店在第 ' + (spot.mi + 1) + ' 座島，要切過去才買得到' };
+    const btn = $('storageBtn');
+    if (!btn) return { ok: false, opened: false, why: '找不到倉庫按鈕' };
+    btn.click();
+    if (!(await waitFor(() => isModalOpen() && modalTitle() === '倉庫', 1500))) return { ok: false, opened: isModalOpen(), why: '開不起倉庫視窗' };
+    const oldTab = document.querySelector('#modalTabs button[data-k="shop"]'); // 舊版遊戲：倉庫裡的飼料商店分頁
+    if (oldTab) {
+      if (!oldTab.classList.contains('on')) oldTab.click();
+      return { ok: true, opened: true, why: '' };
+    }
+    if (!(S.buildStore && S.buildStore.shop > 0)) return { ok: false, opened: true, why: '找不到浮島雜貨店（不在島上、也不在倉庫）' };
+    const deco = document.querySelector('#modalTabs button[data-k="deco"]');
+    if (!deco) return { ok: false, opened: true, why: '找不到倉庫的「裝飾倉庫」分頁' };
+    if (!deco.classList.contains('on')) deco.click();
+    const visit = await waitFor(() => document.querySelector('#modalBody [data-vs270]'), 1500);
+    if (!visit) return { ok: false, opened: true, why: '裝飾倉庫裡找不到「進去逛逛」（浮島雜貨店）' };
+    visit.click();
+    const ok = !!(await waitFor(shopOpenNow, 1500));
+    return { ok, opened: true, why: ok ? '' : '按了「進去逛逛」但浮島雜貨店沒有打開' };
+  }
+
+  // 進浮島雜貨店 → 買 10 份（可能多次）→ 關掉。無論如何結束，只要是我們開的視窗就一定關掉。
   async function petFoodFlow(g, jobs) {
     const { S } = g;
     let opened = false;
@@ -1140,23 +1299,12 @@
     let why = '';
     let bought = 0;
     try {
-      const btn = $('storageBtn');
-      if (!btn) {
-        why = '找不到倉庫按鈕';
+      const sh = await openShop(g);
+      opened = sh.opened;
+      if (!sh.ok) {
+        why = sh.why;
         return;
       }
-      btn.click();
-      if (!(await waitFor(() => isModalOpen() && modalTitle() === '倉庫', 1500))) {
-        why = '開不起倉庫視窗';
-        return;
-      }
-      opened = true;
-      const tab = document.querySelector('#modalTabs button[data-k="shop"]');
-      if (!tab) {
-        why = '找不到倉庫的「飼料商店」分頁';
-        return;
-      }
-      if (!tab.classList.contains('on')) tab.click();
       outer: for (const j of jobs) {
         for (let lot = 0; lot < j.lots; lot++) {
           if ((S.inv[j.item] || 0) >= j.target) break;
@@ -1436,24 +1584,37 @@
   //   2. 機器的選單（投放材料／收成／產出效能／升級）→ 只按我們要的那一顆（收成或投放材料），絕不碰「升級」（要花錢）
   //   3. 其他沒有我們要的按鈕 → 把選單收起來（和遊戲自己的 closePop53 相同），這次動作算失敗
   // 回傳 true＝選單處理完了而且是順利走完的。
-  function settlePopup(g, k, want) {
+  // 遊戲 2.72 起：小選單剛跳出來的 350 毫秒內，點裡面的按鈕不算（防止「打開選單的那一下」同時按到按鈕；跳出的時間記在 RT.pop272）。
+  // 腳本點選單按鈕之前先等過這段，否則按了沒反應（2026-12-12 使用者回報「貓狗髒了沒處理」就是這個：按了「洗澡」被遊戲擋掉）。
+  const POP_GUARD_MS = 420;
+  async function popReady(g) {
+    const at = g.RT ? Number(g.RT.pop272) : NaN;
+    if (!Number.isFinite(at)) return;
+    const wait = POP_GUARD_MS - (performance.now() - at);
+    if (wait > 0) await sleep(Math.min(wait, POP_GUARD_MS));
+  }
+
+  async function settlePopup(g, k, want) {
     for (let i = 0; i < 4; i++) {
       const pop = $('pick53');
       if (!pop || pop.hidden) return true;
       const tile = pop.querySelector('button[data-oe2543="tile"]');
       if (tile) {
+        await popReady(g);
         tile.click();
         continue;
       }
       // 餓了的雞、鴨：遊戲點下去會先跳一個小選單（顯示吃蟲紀錄），要按「餵食」才會餵
       const ck = want === 'feed' ? pop.querySelector('button[data-ck248="feed"]') : null;
       if (ck) {
+        await popReady(g);
         ck.click();
         continue;
       }
       const mine = !!g.RT && !!g.RT.pick53 && g.RT.pick53.k === k;
       const btn = mine && want && want !== 'feed' ? pop.querySelector('button[data-m61="' + want + '"]') : null;
       if (btn && !btn.classList.contains('off61')) {
+        await popReady(g);
         btn.click();
         continue;
       }
@@ -1861,6 +2022,7 @@
     if (islandHint && !dry) hints.push(islandHint); // 有多座島：說明現在在哪座、是全島輪流還是只做這座
     if (partsHint) hints.push('機器人耗材：' + partsHint);
     if (petFoodHint && !dry) hints.push('寵物飼料：' + petFoodHint);
+    if (dumpHint && !dry) hints.push('倒垃圾：' + dumpHint);
     if (critterHint && !dry) hints.push('老鼠／寵物／天敵：' + critterHint);
     if (napHint && !dry) hints.push(napHint);
 
@@ -1928,6 +2090,8 @@
       queue = harvests.map((k) => [k, 'harvest']).concat(plants.map((k) => [k, 'plant']), pools);
     }
 
+    // 執行（會等小選單）：回傳 Promise；乾跑在上面就已經同步回傳了
+    return (async () => {
     let done = 0;
     for (const [k, kind, extra] of queue) {
       if (done >= CONFIG.maxActionsPerTick) break;
@@ -2017,7 +2181,7 @@
       g.act(x, y);
       done += 1;
       // 點完如果跳出小選單（機器選單、沿邊柵欄的「這一格有：」、餓了的雞的「餵食」）：處理掉，不留著卡住自己
-      settlePopup(g, k, kind === 'mcollect' ? 'collect' : kind === 'mload' ? 'load' : kind === 'feed' ? 'feed' : null);
+      await settlePopup(g, k, kind === 'mcollect' ? 'collect' : kind === 'mload' ? 'load' : kind === 'feed' ? 'feed' : null);
 
       // 以動作後的狀態確認是否真的成功（金幣不夠、剛噴農藥、雨水用完、倉庫放不下等情況不會算進去）
       const T = M.tiles[k];
@@ -2095,6 +2259,7 @@
 
     setStatus('運作中' + (hints.length ? '｜' + hints.join('｜') : ''));
     return { work: true };
+    })();
   }
 
   // ───────────────────────── 多座島 ─────────────────────────
@@ -2210,7 +2375,12 @@
       const now = Date.now();
       work = partNeeds(g).some((nd) => !(partsBlocked.get(nd.base) > now) && baseOnIsland(g, mi, nd.base));
     }
-    if (!work && critterWork(g, mi)) work = true; // 別座島有老鼠、髒了的貓狗：也是有事做（切過去才點得到）
+    if (!work && critterWork(g, mi)) work = true;
+    if (!work && dumpJobs(g, mi).length) work = true; // 垃圾車停在那座島、有垃圾要倒：切過去倒
+    if (!work && CONFIG.autoBuyPetFood && !(petFoodBlockedUntil > Date.now()) && petFoodJobs(g).length) {
+      const spot = shopSpot(g);
+      if (spot && spot.mi === mi) work = true; // 浮島雜貨店在這座島、有飼料要補：切過去買
+    } // 別座島有老鼠、髒了的貓狗：也是有事做（切過去才點得到）
     return { work, needSell: !!r.needSell };
   }
 
@@ -2411,8 +2581,15 @@
     // 寵物（貓、狗）的飼料庫存不夠、或有寵物餓著：到倉庫的飼料商店買（會花金幣，有開關與金幣底線）
     if (CONFIG.autoBuyPetFood) {
       const petJobs = petFoodJobs(g);
+      const spot = petJobs.length ? shopSpot(g) : null;
       if (!petJobs.length) petFoodHint = '';
-      else if (Date.now() >= petFoodBlockedUntil) {
+      else if (spot && spot.mi !== g.S.cur) {
+        petFoodHint = '浮島雜貨店在第 ' + (spot.mi + 1) + ' 座島，' + (CONFIG.islandMode === 'all' ? '會切過去買飼料' : '切過去才買得到飼料');
+      } else if (Date.now() >= petFoodBlockedUntil) {
+        if (spot && !SCRIPT_TOOLS.includes(g.S.sel.tool) && !ensureToolIs(g, 'hand')) {
+          setStatus('切換工具中（進浮島雜貨店）…');
+          return;
+        }
         setStatus('補寵物飼料中…');
         await petFoodFlow(g, petJobs);
         return;
@@ -2421,7 +2598,23 @@
       petFoodHint = '';
     }
 
-    const r = doFields(g, g.S.cur) || { work: false };
+    // 垃圾車停在這座島：點垃圾站倒垃圾（要付垃圾費；有開關與金幣底線）
+    if (CONFIG.autoDumpTrash) {
+      const dj = dumpJobs(g, g.S.cur)[0];
+      if (dj) {
+        if (g.S.sel.tool !== 'hand' && g.S.sel.tool !== 'seed' && !ensureToolIs(g, 'hand')) {
+          setStatus('切換工具中（倒垃圾）…');
+          return;
+        }
+        setStatus('垃圾車來了，倒垃圾中…');
+        await dumpFlow(g, dj);
+        return;
+      }
+    } else {
+      dumpHint = '';
+    }
+
+    const r = (await doFields(g, g.S.cur)) || { work: false };
     if (multi && islandAfter(g, r, plans)) return;
   }
 
@@ -2460,6 +2653,8 @@
       critterCd.clear();
       predHopped.clear();
       napUntil.clear();
+      dumpBlocked.clear();
+      dumpHint = '';
       critterHint = '';
       napHint = '';
       status = '啟動中';
@@ -2627,7 +2822,7 @@
         '果樹 ' + stats.fruit + '｜魚池 ' + stats.fish + '｜機器 ' + stats.machine + '｜雜物 ' + stats.clean +
           '｜餵食 ' + stats.feed
       );
-      lines.push('蜂蜜 ' + stats.honey + '｜出貨 ' + stats.meat + '｜換耗材 ' + stats.parts + '｜寵物飼料 ' + stats.petFood + '｜施肥 ' + stats.fert + '｜抓老鼠 ' + stats.rat + '｜梳毛 ' + stats.groom + '｜趕天敵 ' + stats.chase + '｜救護 ' + stats.rescue);
+      lines.push('蜂蜜 ' + stats.honey + '｜出貨 ' + stats.meat + '｜換耗材 ' + stats.parts + '｜寵物飼料 ' + stats.petFood + '｜施肥 ' + stats.fert + '｜抓老鼠 ' + stats.rat + '｜梳毛 ' + stats.groom + '｜趕天敵 ' + stats.chase + '｜救護 ' + stats.rescue + '｜倒垃圾 ' + stats.dump);
       if (islandLine) lines.push(islandLine);
       // 上一次真的做成事的時間：數字不動、又一直很久以前，就是停住了，看下一行的原因
       lines.push(lastActionAt ? '上次動作：' + fmtSec((Date.now() - lastActionAt) / 1000) + '前' : '開啟後還沒做成任何事');
@@ -3124,6 +3319,8 @@
       num('petFoodTargetPerPet', '補貨目標（每隻幾份）', '補貨補到每隻這麼多份（一次買 10 份、一次最多買 5 次）。不能小於低水位。', 1, 100, '份/隻'),
       num('minCoinsAfterBuyPetFood', '買寵物飼料後至少保留金幣', '買完金幣要還有這麼多才買。', 0, 10000000, '金幣'),
       num('petFoodRetryMs', '補貨失敗的重試間隔', '補貨沒成功（金幣不夠、倉庫沒空位…）時，隔多久才再試。', 1000, 3600000, SECS),
+      bool('autoDumpTrash', '垃圾車來時自動倒垃圾', '飛天垃圾車／資源回收車每天 16:00 起輪流停在每座島（3 座以上每座約 10 分鐘），停著時用「收成」工具點垃圾站倒垃圾：一般垃圾每袋 5 金幣、污水每 100 滴 1 金幣、資源回收每袋 +5。沒人倒的話 3 天（或滿了 1 天）後車子派機器人代收，費用 ×3、回收也改收費。全島輪流時會切到車停的那座島。注意：16:00 時遊戲分頁要開著、在前景。'),
+      num('minCoinsAfterDumpTrash', '倒垃圾後至少保留金幣', '倒完垃圾金幣要還有這麼多才倒（回收獎勵比垃圾費多時不受限）。', 0, 10000000, '金幣'),
     ]],
     ['果樹、魚池、蜂箱、機器', [
       bool('autoHarvestTrees', '採果樹', '果樹結果了自動採收（倉庫放得下才收）。'),

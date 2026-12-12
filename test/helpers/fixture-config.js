@@ -80,6 +80,8 @@ function makeCfg() {
       robot_charger: { name: '機器人充電站', size: [1, 1], serves: 'feed' },
       drone_pad: { name: '無人機停機坪', size: [1, 1], serves: 'water' },
       heavy_charger: { name: '重型充電樁', size: [1, 1], serves: 'mine' },
+      sweeper_dock: { name: '掃地機器人基座', size: [1, 1], serves: 'sweep' },
+      trash_station: { name: '垃圾站', size: [1, 1] },
     },
     robots: {
       kinds: {
@@ -92,6 +94,7 @@ function makeCfg() {
       },
     },
     terrain243: { robots: { kinds: { lumber: 'forest', mine: 'mine', grade: 'mound' } } },
+    trash: { fees: { generalPerBag: 5, sewagePer100Drops: 1, recycleRewardPerBag: 5 } },
     consumables: {
       bulkDiscount: [{ qty: 5, rate: 0.9 }, { qty: 10, rate: 0.8 }],
       parts: {
@@ -100,6 +103,7 @@ function makeCfg() {
         saw_chain: { name: '鋸鏈', for: ['lumber'], lifeWorkHours: 20, price: 150, manualSwap: true },
         drill: { name: '鑽頭', for: ['mine'], lifeWorkHours: 20, price: 250, manualSwap: true },
         blade: { name: '鏟刃', for: ['grade'], lifeWorkHours: 30, price: 100, manualSwap: true },
+        dustbag: { name: '集塵袋', for: ['sweeper_dock'], lifeCleans: 40, price: 2 }, // 掃地機器人基座的集塵袋（用「清潔次數」算，不是工作小時）
       },
     },
     items: {

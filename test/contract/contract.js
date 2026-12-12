@@ -15,6 +15,7 @@ module.exports = {
     { id: 'modal', game: ['id="modal"'] }, // 遊戲的視窗（每日簽到、倉庫…）
     { id: 'modalTitle', game: ['id="modalTitle"'] },
     { id: 'modalClose', game: ['id="modalClose"'] },
+    { id: 'modalTabs', game: ['id="modalTabs"', "$('modalTabs').hidden = true;"] }, // 視窗的分頁列（浮島雜貨店打開時會藏起來：腳本用它認出「店開了」）
     { id: 'pick53', game: ["POP53.id = 'pick53'"] }, // 地圖上的小選單
     { id: 'ask47', game: ["box.id = 'ask47'"] }, // 確認視窗
     { id: 'fullCancel', game: ['id="fullCancel"'] }, // 「農產倉庫滿了」的「先不收成」
@@ -23,8 +24,11 @@ module.exports = {
 
   // 腳本用的選擇器。prefix＝程式碼裡字面值的開頭（有用變數組字的只列到變數之前）
   selectors: [
-    { prefix: '#modalTabs button[data-k="shop"]', game: ['id="modalTabs"', "['shop','飼料商店']"] }, // 倉庫的「飼料商店」分頁（買狗飼料、貓飼料）
-    { prefix: '#modalBody button[data-buy="', game: ['data-buy="${id}" data-q="${q}"'] }, // 飼料商店的「買 10／50 個」
+    { prefix: '#modalTabs button[data-k="shop"]', game: ['id="modalTabs"', "['shop','飼料商店']"] }, // 舊版：倉庫的「飼料商店」分頁（2.70 起被拿掉，改成浮島雜貨店；腳本兩種都支援）
+    { prefix: '#modalBody button[data-buy="', game: ['data-buy="${id}" data-q="${q}"'] }, // 飼料商店／浮島雜貨店的「買 10／50 個」
+    { prefix: '#modalBody button[data-buy]', game: ['data-buy="${id}" data-q="${q}"'] }, // 店真的開了（裡面有任何「買」按鈕）
+    { prefix: '#modalTabs button[data-k="deco"]', game: ['id="modalTabs"', "if (k === 'deco') queueMicrotask(() => { try { visitCard270(el);"] }, // 倉庫的「裝飾倉庫」分頁（店還收在倉庫時，進店的入口在這裡）
+    { prefix: '#modalBody [data-vs270]', game: ['<button class="btn" data-vs270>'] }, // 裝飾倉庫最上面的「進去逛逛」（浮島雜貨店）
     { prefix: '#modalTabs button[data-k="produce"]', game: ['id="modalTabs"', 'data-k='] },
     { prefix: '#modalBody tr[data-bs259] input.cb259', game: ['id="modalBody"', 'data-bs259', 'cb259'] },
     { prefix: '#modalBody tr[data-bs259]', game: ['data-bs259'] },
@@ -77,6 +81,39 @@ module.exports = {
         "get n(){ return S.rats.barn || 0; }, set n(v){ S.rats.barn = v; }",
         "set n(v){ s.T.rats = v; }",
         "if (!(ag && ag.sleep)){ sfx('click'); greet2672(X); menu2672(X, best); return true; }",
+      ],
+    },
+    {
+      name: '小選單剛跳出來 350 毫秒內，點裡面的按鈕不算（RT.pop272＝跳出的時間）：腳本點小選單按鈕前先等過這段',
+      game: [
+        "{ const _sp = showPop53; showPop53 = function(...a){ const r = _sp(...a); RT.pop272 = performance.now(); return r; }; }",
+        "POP53.addEventListener('click', e => { if (performance.now() - (RT.pop272 || 0) < 350){ e.stopImmediatePropagation(); e.preventDefault(); } }, true);",
+      ],
+    },
+    {
+      name: '浮島雜貨店（2.70 起）：倉庫的飼料商店分頁拿掉，改成店舖 building shop；點店舖或裝飾倉庫的「進去逛逛」打開同樣的商店畫面（標題「浮島雜貨店」、分頁藏起來）',
+      game: [
+        "if (!RT.inShop270){ tabs = tabs.filter(t => t[0] !== 'shop');",
+        "if (T && T.t === 'building' && T.id === 'shop'){ openShop270(); return; }",
+        "d.querySelector('[data-vs270]').onclick = e => { e.stopPropagation(); openShop270(); };",
+        "h.dataset.real = '倉庫';",
+      ],
+    },
+    {
+      name: '垃圾車：每天 16:00 起輪流停靠，停妥（trucksHere65）時用收成／播種工具點垃圾站＝倒垃圾（handDump，付垃圾費、拿回收獎勵，付款不檢查金幣夠不夠）；車不在時點＝開垃圾站面板',
+      game: [
+        "window.__farm2688 = { trucksHere65: (mi, t) => trucksHere65(mi, t) };",
+        "if (isTrashSt(T) && (tool === 'hand' || tool === 'seed')){ if (trucksHere65(S.cur, Date.now())) handDump({ mi: S.cur, k, x, y, T }); else openTrash(S.cur, k); return; }",
+        "const fee = (L.g || 0) * (F.generalPerBag || 5) * m + (L.s || 0) / 100 * (F.sewagePer100Drops || 1) * m;",
+        "const money = dumpMoney(L, overdue); S.player.coins += money;",
+      ],
+    },
+    {
+      name: '掃地機器人基座的集塵袋：用滿了倉庫有備品就自己換、沒有就 needBag（停工、頭上「換集塵袋」）；基座面板的「耗材」卡片有集塵袋',
+      game: [
+        "for (const b of basesOf('sweeper_dock')) if (b.T.needBag && invTake(partItem('dustbag'), 1)){ b.T.needBag = false; b.T.bagUse = 0;",
+        "if (baseId === 'sweeper_dock') ids.add('dustbag');",
+        "bubble(cx, cy - 60, '換集塵袋', 'ui_part_dustbag', '#ffe6dc');",
       ],
     },
     {

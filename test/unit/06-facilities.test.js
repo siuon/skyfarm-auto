@@ -239,10 +239,10 @@ test('沿邊柵欄：收成工具點有東西的格子會先問「這一格有�
   assert.equal(ctx.world.upgrades, 0);
 });
 
-test('settlePopup：選單裡沒有我們要的按鈕 → 收起來並回傳 false；沒有選單 → true', () => {
+test('settlePopup：選單裡沒有我們要的按鈕 → 收起來並回傳 false；沒有選單 → true', async () => {
   const ctx = boot({}, { enable: false });
   const g = ctx.t.game();
-  assert.equal(ctx.t.settlePopup(g, '1,1', 'collect'), true);
+  assert.equal(await ctx.t.settlePopup(g, '1,1', 'collect'), true);
   const { FakeEl } = require('../helpers/fake-dom');
   const pop = ctx.world.pop;
   const btn = new FakeEl(ctx.doc, 'button');
@@ -250,7 +250,7 @@ test('settlePopup：選單裡沒有我們要的按鈕 → 收起來並回傳 fal
   pop.hidden = false;
   pop.q1('button[data-m61="upgrade"]', btn);
   ctx.world.RT.pick53 = { k: '1,1' };
-  assert.equal(ctx.t.settlePopup(g, '1,1', 'collect'), false);
+  assert.equal(await ctx.t.settlePopup(g, '1,1', 'collect'), false);
   assert.equal(pop.hidden, true);
   assert.equal(ctx.world.RT.pick53, null);
   assert.equal(btn.clicks, 0, '升級鈕沒被按');
