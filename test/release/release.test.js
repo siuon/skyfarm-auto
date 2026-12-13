@@ -1,8 +1,9 @@
 'use strict';
 /*
- * 發佈一致性：載入器釘住的「commit＋SHA-256」必須真的對得上，版本號要一致。
- * 注意：不要求釘住的 commit 就是最新的（發佈是兩個 commit：先推主程式、再更新載入器，中間一定有落差）；
- * 只要求「釘住的那個 commit 裡的檔案」與載入器宣稱的雜湊、版本完全相符。
+ * 發佈一致性（2026-12-13 起是「簽章發佈」）：skyfarm-auto.release.json 的簽章要用 release-public-key.json 驗得過，
+ * 它指到的 commit 要存在、是 HEAD 的祖先，那個 commit 裡的 skyfarm-auto.js 雜湊與版本要和簽章裡寫的完全相符。
+ * 注意：不要求指到的 commit 就是最新的（發佈是兩個 commit：先推主程式、再簽章），只要求它說的全部屬實。
+ * 這些檢查只需要公鑰——別台電腦（沒有私鑰）也能跑 pre-commit。
  */
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -30,50 +31,53 @@ const header = (text) => {
 const scriptVersion = (text) => /const VERSION = '([^']+)'/.exec(text)[1];
 const GAME_MATCH = 'https://phoenixruby.github.io/skyfarm/*';
 
-const gh = header(read('skyfarm-auto.loader.github.user.js'));
+const REL = JSON.parse(read('skyfarm-auto.release.json'));
+const PAYLOAD = JSON.parse(REL.payload);
+const PUB = crypto.createPublicKey({ key: JSON.parse(read('release-public-key.json')), format: 'jwk' });
 
-test('GitHub 版載入器：標頭欄位正確（只在遊戲網站、不用 GM 權限、文件開始時執行）', () => {
-  assert.deepEqual(gh.match, [GAME_MATCH]);
-  assert.deepEqual(gh.grant, ['none']);
-  assert.deepEqual(gh['run-at'], ['document-start']);
-  assert.ok('noframes' in gh);
-  assert.equal(gh.require.length, 1, '只載入一支腳本');
-  assert.ok(!/[<>]/.test(gh.require[0]), '範本的 <占位符> 都要填好');
+test('發佈資訊的簽章用專案的公鑰驗得過（ECDSA P-256、r‖s 64 位元組）', () => {
+  const sig = Buffer.from(REL.sig, 'base64');
+  assert.equal(sig.length, 64);
+  assert.ok(crypto.verify('sha256', Buffer.from(REL.payload, 'utf8'), { key: PUB, dsaEncoding: 'ieee-p1363' }, sig), '簽章驗不過');
+  assert.equal(PAYLOAD.name, 'skyfarm-auto');
+  assert.equal(PAYLOAD.file, 'skyfarm-auto.js');
+  assert.match(PAYLOAD.commit, /^[0-9a-f]{40}$/);
+  assert.match(PAYLOAD.sha256, /^[0-9a-f]{64}$/);
+  assert.match(PAYLOAD.version, /^\d+\.\d+\.\d+$/);
 });
 
-test('GitHub 版載入器：@require 是「固定 commit 的 raw 網址＋SHA-256」，不是會變動的分支', () => {
-  const m = /^https:\/\/raw\.githubusercontent\.com\/siuon\/skyfarm-auto\/([0-9a-f]{40})\/skyfarm-auto\.js#sha256=([0-9a-f]{64})$/.exec(gh.require[0]);
-  assert.ok(m, '@require 格式不對（必須鎖完整 40 字元 commit，並附 64 字元 sha256）：' + gh.require[0]);
-});
-
-test('釘住的 commit 存在、裡面的 skyfarm-auto.js 雜湊與載入器宣稱的完全一致', { skip: !hasGit && '沒有 git 倉庫' }, () => {
-  const [, commit, want] = /\/([0-9a-f]{40})\/skyfarm-auto\.js#sha256=([0-9a-f]{64})/.exec(gh.require[0]);
-  assert.equal(git('cat-file', '-e', commit + '^{commit}').status, 0, '釘住的 commit 不存在：' + commit);
-  const blob = spawnSync('git', ['show', commit + ':skyfarm-auto.js'], { cwd: ROOT, maxBuffer: 64 * 1024 * 1024 });
+test('簽章指到的 commit 存在、裡面的 skyfarm-auto.js 雜湊與版本和簽章寫的一致、沒有 CRLF', { skip: !hasGit && '沒有 git 倉庫' }, () => {
+  assert.equal(git('cat-file', '-e', PAYLOAD.commit + '^{commit}').status, 0, '指到的 commit 不存在：' + PAYLOAD.commit);
+  const blob = spawnSync('git', ['show', PAYLOAD.commit + ':skyfarm-auto.js'], { cwd: ROOT, maxBuffer: 64 * 1024 * 1024 });
   assert.equal(blob.status, 0);
-  const got = crypto.createHash('sha256').update(blob.stdout).digest('hex');
-  assert.equal(got, want, '雜湊對不上：載入器宣稱 ' + want + '，commit 裡的檔案是 ' + got);
-  assert.ok(!blob.stdout.includes(0x0d), '檔案不能有 CRLF（SHA-256 校驗是對 GitHub 上的原始檔算的，要一律 LF）');
+  assert.equal(crypto.createHash('sha256').update(blob.stdout).digest('hex'), PAYLOAD.sha256, '雜湊對不上');
+  assert.equal(scriptVersion(blob.stdout.toString('utf8')), PAYLOAD.version, '版本對不上');
+  assert.ok(!blob.stdout.includes(0x0d), '檔案不能有 CRLF');
 });
 
-test('載入器版本號 = 釘住的 commit 裡的腳本版本號', { skip: !hasGit && '沒有 git 倉庫' }, () => {
-  const [, commit] = /\/([0-9a-f]{40})\/skyfarm-auto\.js/.exec(gh.require[0]);
-  const pinned = git('show', commit + ':skyfarm-auto.js').stdout;
-  assert.deepEqual(gh.version, [scriptVersion(pinned)], '載入器 @version 要等於它釘住的腳本版本');
+test('簽章指到的 commit 是目前 HEAD 的祖先（不會指到被丟掉的分支）', { skip: !hasGit && '沒有 git 倉庫' }, () => {
+  if (git('rev-parse', 'HEAD').status !== 0) return;
+  assert.equal(git('merge-base', '--is-ancestor', PAYLOAD.commit, 'HEAD').status, 0);
 });
 
-test('釘住的 commit 是目前 HEAD 的祖先（不會指到被丟掉的分支）', { skip: !hasGit && '沒有 git 倉庫' }, () => {
-  const [, commit] = /\/([0-9a-f]{40})\/skyfarm-auto\.js/.exec(gh.require[0]);
-  const head = git('rev-parse', 'HEAD');
-  if (head.status !== 0) return; // 還沒有任何 commit
-  assert.equal(git('merge-base', '--is-ancestor', commit, 'HEAD').status, 0);
+test('私鑰絕不進版控：沒有任何被追蹤的檔案含私鑰、.gitignore 擋 *.pem／*.key', { skip: !hasGit && '沒有 git 倉庫' }, () => {
+  const ga = read('.gitignore');
+  assert.match(ga, /^\*\.pem$/m);
+  assert.match(ga, /^\*\.key$/m);
+  const tracked = git('ls-files').stdout.split('\n').filter(Boolean);
+  for (const f of tracked) {
+    if (/\.(png|jpg|gif|ico)$/.test(f)) continue;
+    const p = path.join(ROOT, f);
+    if (!fs.existsSync(p)) continue;
+    assert.ok(!fs.readFileSync(p, 'utf8').includes(['PRIVATE', 'KEY-----'].join(' ')), '被追蹤的檔案含私鑰：' + f); // 拆開寫：這支測試自己不能含那串字
+  }
 });
 
-test('目前工作目錄的腳本版本號不低於載入器釘住的版本', () => {
+test('目前工作目錄的腳本版本號不低於已簽章發佈的版本', () => {
   const cur = scriptVersion(read('skyfarm-auto.js')).split('.').map(Number);
-  const pin = gh.version[0].split('.').map(Number);
+  const pin = PAYLOAD.version.split('.').map(Number);
   const cmp = cur[0] - pin[0] || cur[1] - pin[1] || cur[2] - pin[2];
-  assert.ok(cmp >= 0, '腳本版本 ' + cur.join('.') + ' < 載入器 ' + pin.join('.'));
+  assert.ok(cmp >= 0, '腳本版本 ' + cur.join('.') + ' < 已發佈 ' + pin.join('.'));
 });
 
 test('腳本檔頭說明的版本與 VERSION 常數一致', () => {

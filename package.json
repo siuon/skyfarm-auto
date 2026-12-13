@@ -9,6 +9,8 @@
     "test:contract": "node tools/fetch-game.js && node --test \"test/contract/*.test.js\"",
     "mutation": "node test/mutation/run.js",
     "record-version": "node tools/record-game-version.js",
-    "verify": "node tools/check-game-version.js && npm test && npm run test:contract && npm run mutation"
+    "verify": "node tools/check-game-version.js && npm test && npm run test:contract && npm run mutation",
+    "sign-release": "node tools/sign-release.js",
+    "release-key": "node tools/release-key.js check"
   }
 }

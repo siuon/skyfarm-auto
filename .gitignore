@@ -6,3 +6,7 @@ skyfarm-auto.loader.user.js
 
 # 不使用任何相依套件，但以防萬一
 node_modules/
+
+# 發佈私鑰絕不進版控（私鑰放在使用者資料夾，見 tools/release-key.js）
+*.pem
+*.key

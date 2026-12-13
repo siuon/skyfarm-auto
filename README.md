@@ -7,7 +7,8 @@
 收進倉庫的東西一律只在倉庫放得下時才收。
 
 - `skyfarm-auto.js`：主程式（單一檔案，無相依套件）
-- `skyfarm-auto.loader.github.user.js`：GitHub 版載入器（鎖定 commit＋SHA-256，貼進 Tampermonkey 即可）
+- `skyfarm-auto.loader.github.user.js`：GitHub 簽章載入器（安裝一次就好；每次開遊戲驗證發佈簽章後載入最新版，見「安裝與發佈」）
+- `skyfarm-auto.release.json`：已簽章的發佈資訊（版本、固定 commit、SHA-256、簽章）；`release-public-key.json`：發佈公鑰
 - `skyfarm-auto.loader.user.js`：本機載入器（`file:///` 路徑，不進版控）
 
 快速鍵：Alt+Shift+A 開關（預設 OFF）、Alt+Shift+S 設定作物、Alt+Shift+D 診斷、Alt+Shift+F 切換「全島輪流／只做這座」、Alt+Shift+G 開關**設定視窗**（或點標籤旁的「⚙」，見下面「設定視窗」；快速鍵都可以在視窗裡改）。功能說明見 `skyfarm-auto.js` 開頭。
@@ -37,7 +38,8 @@
   果樹魚池機器、地上雜物、各種暫停閘門、錯誤自動關閉、資安靜態檢查、釘住的預設值。
 - **契約測試**（`test/contract`）：`contract.js` 列出腳本對官方遊戲的全部依賴；單元測試保證清單等於腳本真實依賴，
   契約測試保證官方遊戲目前還有這些東西。官方遊戲檔案只放在 `.cache/`（已忽略），不進版控。
-- **發佈一致性**（`test/release`）：載入器鎖的 commit＋SHA-256 必須和那個 commit 裡的檔案相符、版本號一致。
+- **發佈一致性**（`test/release`）：`skyfarm-auto.release.json` 的簽章要用公鑰驗得過，指到的 commit 裡的檔案雜湊、版本要和簽章寫的相符；
+  沒有任何被追蹤的檔案含私鑰。載入器本身也有測試（假的 fetch＋Node 的 WebCrypto）：簽章不符、雜湊不符、版本不符、抓不到、太大一律不執行，並對載入器做突變檢查。
 
 ## 修改流程（重要）
 
@@ -48,8 +50,33 @@
 2. 改程式，同時補測試。
 3. **commit 前先用測試驗證**：`git config core.hooksPath tools/hooks` 啟用 pre-commit hook 後，每次 commit 會自動跑
    單元＋發佈一致性測試與版號檢查，沒過就取消。
-4. 改了 `skyfarm-auto.js` 就是一次發佈：版本號加一 → 兩個 commit（先推主程式；再把載入器的 commit 與雜湊換成新的）→ push →
-   從 GitHub 抓回來驗證雜湊。載入器的雜湊是對 GitHub 上的原始檔算的，所以 `*.js` 一律用 LF（見 `.gitattributes`）。
+4. 改了 `skyfarm-auto.js` 就是一次發佈（2026-12-13 起是簽章發佈，**不用再改載入器**）：
+   版本號加一 → commit 主程式 → push → `npm run sign-release`（替 HEAD 的 skyfarm-auto.js 簽章，寫出 `skyfarm-auto.release.json`）→ commit → push。
+   之後每台電腦重新整理遊戲頁面就是新版（GitHub 有約 5 分鐘快取）。`*.js` 一律用 LF（雜湊是對 GitHub 上的原始檔算的，見 `.gitattributes`）。
+
+## 安裝與發佈（GitHub 簽章載入器）
+
+使用者 2026-12-13 要求「發佈後不要再動 Tampermonkey」，選了方案 A（簽章載入器）：
+
+- **安裝（每台電腦一次）**：裝 Tampermonkey → 瀏覽器開
+  `https://raw.githubusercontent.com/siuon/skyfarm-auto/main/skyfarm-auto.loader.github.user.js` → 按「安裝」。
+  已經裝過舊版載入器（v0.x，鎖 commit 的那種）的電腦，開同一個網址會變成「更新」到 1.0.0（名稱與 namespace 相同）。
+- **每次開遊戲**：載入器抓 GitHub main 上的 `skyfarm-auto.release.json` → 用內建公鑰驗證簽章（ECDSA P-256、WebCrypto）→
+  抓簽章裡寫的**固定 commit** 的 `skyfarm-auto.js`（內容不會再變）→ 核對 SHA-256 與版本 → 全部對了才執行。
+  任何一步不對（被改過、別把私鑰簽的、抓不到、太大）就**不執行**，左下角寫原因；遊戲照常可以玩。
+- **開著遊戲時**每 30 分鐘問一次有沒有新版，有就在左下角提示「點這裡重新整理就會套用」。**不自動重新整理**：重新整理後輔助一律回到 OFF，也可能打斷你。
+- **安全**：私鑰只在發佈的電腦（`<使用者資料夾>/.skyfarm-auto/release-signing-key.pem`，或環境變數 `SKYFARM_SIGNING_KEY`），
+  不在專案資料夾、不進 GitHub（`.gitignore` 擋 `*.pem`／`*.key`，測試也會檢查）。就算 GitHub 帳號被盜，對方做不出有效簽章，載入器不會執行。
+  載入器標頭有 `@downloadURL none`：Tampermonkey 不會自己去更新載入器（否則改得了 GitHub 的人就能連公鑰一起換掉）。
+  抓檔不帶 cookie、不帶來源網址、不跟隨轉址、不用快取，有大小上限；只用 `textContent` 顯示訊息。
+- **私鑰要備份**（例如密碼管理器的安全筆記）。遺失的話：`npm run release-key` 會說找不到；只能 `node tools/release-key.js init` 產生新的一對、
+  更新載入器內建的公鑰，然後**每台電腦重裝一次載入器**。
+- **已知的限制**：
+  - 開遊戲時要連得到 GitHub，連不上這次就不載入（重新整理再試）。
+  - 舊的、真的由你簽過的版本仍然驗得過：改得了 GitHub 的人可以把 `skyfarm-auto.release.json` 換回較舊的正式版（降版）。要擋的話，得在瀏覽器記住「看過的最高版本」（多一個儲存鍵），目前沒做。
+  - 這台電腦用的本機載入器（`file:///` 直接讀專案資料夾）照舊，不受影響。
+- **發佈工具**：`node tools/release-key.js init`（產生金鑰對，只做一次）、`npm run release-key`（確認私鑰在而且和公鑰同一對，不印出私鑰）、
+  `npm run sign-release`（簽章；會檢查工作目錄的腳本＝HEAD、HEAD 已推上 GitHub、私鑰對得上公鑰）。
 
 ## 資安原則
 
