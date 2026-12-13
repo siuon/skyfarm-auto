@@ -38,6 +38,15 @@ function main() {
   if (remote.status !== 0 || !/origin\/main/.test(remote.stdout.toString())) {
     throw new Error('這個 commit 還沒推上 GitHub（origin/main 沒有它）：先 git push，別台電腦才抓得到');
   }
+  // 防降版：載入器會拒絕比上次執行過的還舊的版本，所以這裡也不簽「不比目前發佈更新」的版本（要退回舊程式就發一個版本號更大的新版）
+  if (fs.existsSync(OUT)) {
+    const prev = JSON.parse(JSON.parse(fs.readFileSync(OUT, 'utf8')).payload);
+    const x = m[1].split('.').map(Number), y = String(prev.version).split('.').map(Number);
+    const cmp = x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
+    if (cmp < 0 || (cmp === 0 && prev.commit !== commit && prev.sha256 !== crypto.createHash('sha256').update(bytes).digest('hex'))) {
+      throw new Error('v' + m[1] + ' 不比目前發佈的 v' + prev.version + ' 新：版本號要加一（同版本號只能重簽同一份內容）');
+    }
+  }
   const key = loadPrivateKey();
   if (!sameKey(publicJwk(key), readPublicFile())) throw new Error('私鑰和 release-public-key.json 不是同一對');
   const payload = JSON.stringify({

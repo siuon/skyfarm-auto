@@ -35,7 +35,8 @@ function release(bytes, o = {}) {
 }
 
 // 在 vm 裡跑載入器。files：網址（不含 ?t=）→ Buffer 或 { status }；回傳觀察結果
-async function runLoader({ src = withKey(LOADER_SRC, TEST_JWK), files }) {
+// storage：{ 鍵: 值 } 的物件（會被改寫，方便檢查）；storageBlocked：讀寫都丟錯（私密視窗、被封鎖）
+async function runLoader({ src = withKey(LOADER_SRC, TEST_JWK), files, storage = {}, storageBlocked = false }) {
   const fetched = [];
   const notes = [];
   const intervals = [];
@@ -63,6 +64,10 @@ async function runLoader({ src = withKey(LOADER_SRC, TEST_JWK), files }) {
     setInterval: (fn, ms) => { intervals.push({ fn, ms }); return 1; },
     document,
     location: { reload: () => { reloaded += 1; } },
+    localStorage: {
+      getItem: (k) => { if (storageBlocked) throw new Error('SecurityError'); return Object.prototype.hasOwnProperty.call(storage, k) ? storage[k] : null; },
+      setItem: (k, v) => { if (storageBlocked) throw new Error('SecurityError'); storage[k] = String(v); },
+    },
   };
   sandbox.window = sandbox;
   vm.createContext(sandbox);
@@ -212,12 +217,78 @@ test('載入器內建的公鑰＝專案裡的 release-public-key.json', () => {
 });
 
 test('載入器沒有其他危險寫法：不用 innerHTML、eval、localStorage；只有一個執行點，而且在核對 SHA-256 之後', () => {
-  assert.doesNotMatch(LOADER_SRC, /innerHTML|\beval\(|localStorage|GM_/);
+  assert.doesNotMatch(LOADER_SRC, /innerHTML|\beval\(|GM_|removeItem|clear\(\)/);
+  const uses = LOADER_SRC.match(/localStorage\.\w+\(([^)]*)\)/g) || [];
+  assert.equal(uses.length, 2, '只讀、寫一次');
+  for (const u of uses) assert.match(u, /\(MAXVER_KEY/, 'localStorage 只碰自己的鍵：' + u);
+  assert.match(LOADER_SRC, /const MAXVER_KEY = 'skyfarm-auto-loader-maxver';/);
   const execAt = LOADER_SRC.indexOf('(0, Function)(code');
   assert.ok(execAt > 0);
   assert.equal(LOADER_SRC.split('Function)(').length - 1, 1, '只有一個執行點');
   assert.ok(LOADER_SRC.indexOf("if (digest !== p.sha256)") < execAt, '核對 SHA-256 在執行之前');
   assert.ok(LOADER_SRC.indexOf('const p = await fetchRelease();') < execAt, '驗簽章在執行之前');
+});
+
+// ───── 防降版：記住這台瀏覽器執行過的最高版本 ─────
+const MAXKEY = 'skyfarm-auto-loader-maxver';
+
+test('載入成功就記下版本；之後 GitHub 上換回較舊的正式簽章（降版）：不執行，左下角說明', async () => {
+  const storage = {};
+  const js = script('9.9.9');
+  const r1 = await runLoader({ files: { [relUrl]: release(js), [jsUrl]: js }, storage });
+  assert.equal(r1.ran, 1);
+  assert.equal(storage[MAXKEY], '9.9.9');
+  const old = script('9.9.8');
+  const r2 = await runLoader({ files: { [relUrl]: release(old, { fields: { version: '9.9.8' } }), [jsUrl]: old }, storage });
+  assert.equal(r2.ran, 0, '較舊的版本不執行，即使簽章是真的');
+  assert.match(r2.notes.join(), /v9\.9\.8 比這台上次執行過的 v9\.9\.9 還舊（可能被降版）/);
+  assert.equal(r2.fetched.length, 1, '降版就停，連腳本都不抓');
+  assert.equal(storage[MAXKEY], '9.9.9', '紀錄不會被往回改');
+});
+
+test('同版本照常執行；較新的版本執行並把紀錄往上改；版本比大小是數字比（0.10.0 > 0.9.9）', async () => {
+  const storage = { [MAXKEY]: '0.9.9' };
+  const js = script('0.10.0');
+  const r = await runLoader({ files: { [relUrl]: release(js, { fields: { version: '0.10.0' } }), [jsUrl]: js }, storage });
+  assert.equal(r.ran, 1);
+  assert.equal(storage[MAXKEY], '0.10.0');
+  const same = await runLoader({ files: { [relUrl]: release(js, { fields: { version: '0.10.0' } }), [jsUrl]: js }, storage });
+  assert.equal(same.ran, 1);
+});
+
+test('驗證沒過（簽章不符、雜湊不符）的版本不會被記進最高版本（否則可以用假的高版本號把正式版鎖死）', async () => {
+  const storage = { [MAXKEY]: '9.9.9' };
+  const fake = script('99.0.0');
+  await runLoader({ files: { [relUrl]: release(fake, { fields: { version: '99.0.0' }, key: other.privateKey }), [jsUrl]: fake }, storage });
+  assert.equal(storage[MAXKEY], '9.9.9');
+  const js = script('10.0.0');
+  await runLoader({ files: { [relUrl]: release(js, { fields: { version: '10.0.0' } }), [jsUrl]: script('10.0.0', 'window.__ran = 999;') }, storage });
+  assert.equal(storage[MAXKEY], '9.9.9', 'SHA-256 不符的不記');
+});
+
+test('紀錄是壞資料（不是 x.y.z）：當作沒有紀錄，照常載入並寫回正確的值', async () => {
+  const storage = { [MAXKEY]: '<script>' };
+  const js = script('9.9.9');
+  const r = await runLoader({ files: { [relUrl]: release(js), [jsUrl]: js }, storage });
+  assert.equal(r.ran, 1);
+  assert.equal(storage[MAXKEY], '9.9.9');
+});
+
+test('儲存空間用不了（私密視窗、被封鎖）：照常載入（這時擋不了降版），不會丟錯', async () => {
+  const js = script('9.9.9');
+  const r = await runLoader({ files: { [relUrl]: release(js), [jsUrl]: js }, storageBlocked: true });
+  assert.equal(r.ran, 1);
+  assert.deepEqual(r.notes, []);
+});
+
+test('開著時檢查到「較舊」的版本（降版、或快取）：不提示重新整理', async () => {
+  const js = script('9.9.9');
+  const files = { [relUrl]: release(js), [jsUrl]: js };
+  const r = await runLoader({ files });
+  files[relUrl] = release(script('9.9.8'), { fields: { version: '9.9.8', sha256: sha(script('9.9.8')) } });
+  r.intervals[0].fn();
+  await settle();
+  assert.deepEqual(r.notes, []);
 });
 
 // ───── 突變：把載入器的關鍵檢查改壞，上面的情境一定要抓到 ─────
@@ -228,9 +299,11 @@ test('突變檢查：拿掉任何一道防線，被竄改的腳本或發佈資�
   const scenarios = [
     { name: '腳本被改', files: { [relUrl]: release(js), [jsUrl]: evil } },
     { name: '別把私鑰簽', files: { [relUrl]: forgedOtherKey, [jsUrl]: evil } },
+    { name: '降版', storage: { 'skyfarm-auto-loader-maxver': '9.9.10' }, files: { [relUrl]: release(js), [jsUrl]: js } },
     { name: '版本不符', files: { [relUrl]: release(script('9.9.8'), { fields: { version: '9.9.9', sha256: sha(script('9.9.8')) } }), [jsUrl]: script('9.9.8') } },
   ];
   const mutants = [
+    ['不擋降版', 'if (maxVer && cmpVer(p.version, maxVer) < 0) {', 'if (false) {'],
     ['不驗簽章', "if (!ok) throw new Error('簽章不符（檔案可能被改過）');", ''],
     ['不核對 SHA-256', "if (digest !== p.sha256) throw new Error('腳本的 SHA-256 和簽章裡的不符');", ''],
     ['不核對版本', "if (code.indexOf(\"const VERSION = '\" + p.version + \"';\") < 0) throw new Error('腳本版本和簽章裡的不符');", ''],
@@ -240,7 +313,7 @@ test('突變檢查：拿掉任何一道防線，被竄改的腳本或發佈資�
     const src = withKey(LOADER_SRC.replace(find, rep), TEST_JWK);
     let caught = false;
     for (const sc of scenarios) {
-      const r = await runLoader({ src, files: sc.files });
+      const r = await runLoader({ src, files: sc.files, storage: Object.assign({}, sc.storage || {}) });
       if (r.ran > 0) caught = true;
     }
     assert.ok(caught, '突變沒被抓到：' + name);

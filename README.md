@@ -56,11 +56,11 @@
 
 ## 安裝與發佈（GitHub 簽章載入器）
 
-使用者 2026-12-13 要求「發佈後不要再動 Tampermonkey」，選了方案 A（簽章載入器）：
+使用者 2026-12-13 要求「發佈後不要再動 Tampermonkey」，選了方案 A（簽章載入器）；同一天再加上防降版（載入器 1.1.0）：
 
 - **安裝（每台電腦一次）**：裝 Tampermonkey → 瀏覽器開
   `https://raw.githubusercontent.com/siuon/skyfarm-auto/main/skyfarm-auto.loader.github.user.js` → 按「安裝」。
-  已經裝過舊版載入器（v0.x，鎖 commit 的那種）的電腦，開同一個網址會變成「更新」到 1.0.0（名稱與 namespace 相同）。
+  已經裝過舊版載入器（v0.x 或 1.0.0）的電腦，開同一個網址會變成「更新」到 1.1.0（名稱與 namespace 相同）。
 - **每次開遊戲**：載入器抓 GitHub main 上的 `skyfarm-auto.release.json` → 用內建公鑰驗證簽章（ECDSA P-256、WebCrypto）→
   抓簽章裡寫的**固定 commit** 的 `skyfarm-auto.js`（內容不會再變）→ 核對 SHA-256 與版本 → 全部對了才執行。
   任何一步不對（被改過、別把私鑰簽的、抓不到、太大）就**不執行**，左下角寫原因；遊戲照常可以玩。
@@ -73,7 +73,11 @@
   更新載入器內建的公鑰，然後**每台電腦重裝一次載入器**。
 - **已知的限制**：
   - 開遊戲時要連得到 GitHub，連不上這次就不載入（重新整理再試）。
-  - 舊的、真的由你簽過的版本仍然驗得過：改得了 GitHub 的人可以把 `skyfarm-auto.release.json` 換回較舊的正式版（降版）。要擋的話，得在瀏覽器記住「看過的最高版本」（多一個儲存鍵），目前沒做。
+  - **防降版**（載入器 1.1.0，使用者 2026-12-13 要求）：舊的、真的由你簽過的版本簽章仍然有效，所以載入器在這個網站的 localStorage 記住「這台執行過的最高版本」
+    （一個鍵 `skyfarm-auto-loader-maxver`，只存版本號；只有驗證全部通過、真的執行了才記）。GitHub 上的版本比它舊就不執行，左下角寫「可能被降版」。
+    剛發佈的幾分鐘內若 GitHub 快取還給舊的，也會看到這個訊息，過幾分鐘重新整理即可。私密視窗或儲存被封鎖時記不住，這時擋不了降版，但照常載入。
+    **要退回舊程式時**：發佈一個版本號更大、內容是舊程式的新版；`npm run sign-release` 會拒絕簽「不比目前發佈更新」的版本。
+    真的需要清掉紀錄：遊戲頁面的 F12 Console 執行 `localStorage.removeItem("skyfarm-auto-loader-maxver")`。
   - 這台電腦用的本機載入器（`file:///` 直接讀專案資料夾）照舊，不受影響。
 - **發佈工具**：`node tools/release-key.js init`（產生金鑰對，只做一次）、`npm run release-key`（確認私鑰在而且和公鑰同一對，不印出私鑰）、
   `npm run sign-release`（簽章；會檢查工作目錄的腳本＝HEAD、HEAD 已推上 GitHub、私鑰對得上公鑰）。
