@@ -280,6 +280,19 @@ test('設定 consumables 與 robots：耗材欄位、重型機器人手動換、
   assert.ok(!CFG.items.part_saw_chain.sellPrice, '耗材沒有售價（不會被賣出）');
 });
 
+test('設定 bugs261 與 feedShop：飼育箱每天吃 1 個昆蟲果凍、商店有賣、糞金龜的分類是 dung', () => {
+  const B = CFG.bugs261;
+  assert.equal(B.box.id, 'bug_box');
+  assert.equal(B.box.food.item, 'bug_jelly');
+  assert.equal(B.box.food.perDay, 1, '腳本以「每箱每天 1 個」估庫存');
+  assert.equal(B.box.food.dungEats, 'poop');
+  assert.equal(B.groups.dung.name, '糞金龜');
+  assert.ok(Object.values(B.species).some((d) => d.group === 'dung'));
+  assert.ok(isNum(CFG.feedShop.bug_jelly) && CFG.feedShop.bug_jelly > 0);
+  assert.equal(CFG.items.bug_jelly.name, '昆蟲果凍');
+  assert.equal(CFG.items.bug_jelly.category, 'feed');
+});
+
 test('設定 pets 與 feedShop：貓、狗吃的飼料品項、商店單價、物品名稱', () => {
   assert.equal(CFG.pets.food.dog.item, 'dog_food', '腳本用 dog_food 當狗飼料的物品代號');
   assert.equal(CFG.pets.food.cat.item, 'cat_food', '腳本用 cat_food 當貓飼料的物品代號');

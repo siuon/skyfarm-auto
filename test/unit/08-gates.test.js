@@ -86,6 +86,18 @@ test('遊戲按了「全部隱藏」（ui-hide）：點擊會被遊戲忽略，�
   assert.ok(ctx.world.acts.length > 0);
 });
 
+test('遊戲正在確認雲端存檔（#hold2726 蓋板開著）：本機存檔可能被換掉，先暫停；蓋板收起來就繼續', async () => {
+  const ctx = busyFarm();
+  const el = ctx.doc.register('hold2726', ctx.doc.createElement('div'));
+  el.hidden = false;
+  await run(ctx, 3);
+  assert.equal(ctx.world.acts.length, 0);
+  assert.equal(ctx.t.status, '遊戲正在確認雲端存檔，暫停中');
+  el.hidden = true;
+  await run(ctx, 3);
+  assert.ok(ctx.world.acts.length > 0);
+});
+
 test('玩家正在搬移物件（RT.mv）：不打擾，並說明', async () => {
   const ctx = busyFarm();
   ctx.world.RT.mv = { what: 'something' };

@@ -597,6 +597,15 @@ function attachWorld(env, o = {}) {
       const item = P.kind === 'dog' ? 'dog_food' : 'cat_food';
       if (take(item, 1)) P.hungry = false;
     }
+    // 官方 stepBox61：每箱每天各吃各的——有吃果凍的扣 1 個昆蟲果凍、有糞金龜的扣 1 坨糞便；缺任何一種 X.hungry = true
+    for (const Mx of S.maps) for (const T of Object.values(Mx.tiles)) {
+      if (!T || T.t !== 'device' || T.id !== 'bug_box' || !T.bx || !T.bx.list.length || !T.bx.hungry) continue;
+      const X = T.bx;
+      X.ok = X.ok || {};
+      const foods = [...new Set(X.list.map((m) => (CFG.bugs261.species[m.sp].group === 'dung' ? 'poop' : 'bug_jelly')))];
+      for (const f of foods) if (!X.ok[f] && take(f, 1)) X.ok[f] = 1;
+      X.hungry = foods.some((f) => !X.ok[f]);
+    }
   }
   world.feedPetsNow = feedPetsNow;
   function clearShop() {

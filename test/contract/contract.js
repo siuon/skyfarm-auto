@@ -17,6 +17,7 @@ module.exports = {
     { id: 'modalClose', game: ['id="modalClose"'] },
     { id: 'modalTabs', game: ['id="modalTabs"', "$('modalTabs').hidden = true;"] }, // 視窗的分頁列（浮島雜貨店打開時會藏起來：腳本用它認出「店開了」）
     { id: 'pick53', game: ["POP53.id = 'pick53'"] }, // 地圖上的小選單
+    { id: 'hold2726', game: ["HOLDC2726.id = 'hold2726'; HOLDC2726.hidden = true;", 'HOLDC2726.hidden = false;'] }, // 進農場時「正在確認雲端存檔…」的蓋板：開著就暫停
     { id: 'ask47', game: ["box.id = 'ask47'"] }, // 確認視窗
     { id: 'fullCancel', game: ['id="fullCancel"'] }, // 「農產倉庫滿了」的「先不收成」
     { id: 'status', game: ['id="status"'] }, // 左上狀態列：擴地模式時會放「擴地模式：點虛線區塊購買」
@@ -236,6 +237,16 @@ module.exports = {
         "if (d.buy && CFG.feedShop && CFG.feedShop[d.buy]){ const q = +d.q || 1;",
         "return { cat: 'shop', title: `${itemName(d.buy)} ×${q}`,",
         '狗飼料、貓飼料只能在這裡買',
+      ],
+    },
+    {
+      name: '昆蟲飼育箱：T.t device／T.id bug_box，內容 T.bx.list[].sp；每箱每天從倉庫扣 1 個昆蟲果凍（糞金龜吃糞便），沒有就停止成長、下一步有了再扣',
+      game: [
+        "const isBox61 = T => !!T && T.t === 'device' && T.id === 'bug_box';",
+        "const grp61 = sp => (SP61[sp] || {}).group || 'stag';",
+        "const foodOf267 = sp => grp61(sp) === 'dung' ? ((BOX61.food || {}).dungEats || 'poop') : ((BOX61.food || {}).item || 'bug_jelly');",
+        'for (const f of foods){ if (X.fedF.ok[f]) continue; if (invTake(f, (BOX61.food || {}).perDay || 1)) X.fedF.ok[f] = 1; else hungry = true; }',
+        'X.hungry = hungry;',
       ],
     },
     { name: '動物走離家時點牠的家無效，要有 lastAnimalTap 記號', game: ['function animalAwayFrom', 'lastAnimalTap', 'lastAnimalTapAt'] },

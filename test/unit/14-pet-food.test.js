@@ -280,7 +280,7 @@ test('動物（雞、牛…）的餵食不受影響：寵物補貨和一般動�
 test('診斷：貓狗隻數、餓著幾隻、飼料庫存；摘要有一行', async () => {
   const ctx = farm({ pets: [dog(), dog({ hungry: false }), cat()], inv: { dog_food: 7, cat_food: 2 } }, { enable: false });
   const g = ctx.t.describeGame();
-  assert.deepEqual({ ...g.pets }, { total: 3, hungry: 2, dogs: 2, cats: 1, dogFood: 7, catFood: 2 });
+  assert.deepEqual({ ...g.pets }, { total: 3, hungry: 2, dogs: 2, cats: 1, dogFood: 7, catFood: 2, bugBoxes: 0, bugBoxesHungry: 0, bugJelly: 0 });
   ctx.env.key('KeyD');
   await ctx.clock.advance(0);
   assert.match(ctx.t.note, /寵物：2 狗 1 貓｜餓著 2｜狗飼料 7／貓飼料 2/);
