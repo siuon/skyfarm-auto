@@ -280,6 +280,17 @@ test('設定 consumables 與 robots：耗材欄位、重型機器人手動換、
   assert.ok(!CFG.items.part_saw_chain.sellPrice, '耗材沒有售價（不會被賣出）');
 });
 
+test('設定 birds240、owls262 與 feedShop：寵物鳥吃鳥飼料、商店有賣；貓頭鷹仍然「不用餵」（改成要餵的話腳本也要跟著補貨）', () => {
+  assert.equal(CFG.birds240.food.item, 'bird_food');
+  assert.equal(CFG.birds240.food.everyHours, 8);
+  assert.ok(isNum(CFG.feedShop.bird_food) && CFG.feedShop.bird_food > 0);
+  assert.equal(typeof CFG.items.bird_food.name, 'string');
+  assert.equal(CFG.items.bird_food.category, 'feed');
+  assert.match(CFG.owls262.note, /不用餵/);
+  assert.equal(CFG.owls262.food, undefined);
+  assert.equal(CFG.owls262.lure.item, 'frozen_mouse', '冷凍小鼠是引誘道具');
+});
+
 test('設定 bugs261 與 feedShop：飼育箱每天吃 1 個昆蟲果凍、商店有賣、糞金龜的分類是 dung', () => {
   const B = CFG.bugs261;
   assert.equal(B.box.id, 'bug_box');

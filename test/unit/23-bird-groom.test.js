@@ -6,7 +6,9 @@
 // 鳥只有白天、沒下雨下雪、不餓時才飛出鳥屋（畫面上才有 bird2543 的 hit）；在鳥屋裡時點不到。
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { boot, soil, step } = require('../helpers/boot');
+const { boot: rawBoot, soil, step } = require('../helpers/boot');
+// 這個檔案只看「洗羽毛」：關掉鳥飼料自動補貨（v0.27.0 起預設會買，餓著的鳥會先被餵飽；補貨見 27-bird-food）
+const boot = (o, cfg = {}) => rawBoot(o, Object.assign({}, cfg, { flags: Object.assign({ autoBuyBirdFood: false }, cfg.flags) }));
 
 const run = async (ctx, n, ms = 500) => { for (let i = 0; i < n; i++) await step(ctx, ms); };
 const house = (uid = 'bh1') => ({ t: 'deco', id: 'bird_house', uid, n: 1 });

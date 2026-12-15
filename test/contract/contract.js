@@ -240,6 +240,14 @@ module.exports = {
       ],
     },
     {
+      name: '寵物鳥（S.birds40，住在鳥屋 B.house 才吃）每 8 小時自己從倉庫扣 1 份鳥飼料，沒有就 B.hungry、不出門',
+      game: [
+        "function birdEat40(){ const it = (BR40.food || {}).item || 'bird_food'; if (invTake(it, 1)) return true;",
+        'for (const B of L){ const D = birdSp40(B), rg = birdRange40(B); if (!rg) continue;',
+        'function birdOut40(B, t){ if (B.hungry) return false;',
+      ],
+    },
+    {
       name: '昆蟲飼育箱：T.t device／T.id bug_box，內容 T.bx.list[].sp；每箱每天從倉庫扣 1 個昆蟲果凍（糞金龜吃糞便），沒有就停止成長、下一步有了再扣',
       game: [
         "const isBox61 = T => !!T && T.t === 'device' && T.id === 'bug_box';",

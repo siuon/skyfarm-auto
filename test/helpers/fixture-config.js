@@ -74,7 +74,7 @@ function makeCfg() {
       beehive: { name: '蜂箱', kind: 'hive' },
       well: { name: '水井', kind: 'well' },
     },
-    feedShop: { pasture: 4, corn_cake: 6, fish_feed: 5, dog_food: 8, cat_food: 6, bug_jelly: 2 },
+    feedShop: { pasture: 4, corn_cake: 6, fish_feed: 5, dog_food: 8, cat_food: 6, bird_food: 2, frozen_mouse: 6, bug_jelly: 2 },
     bugs261: { species: { tw_rhino: { name: '台灣獨角仙', group: 'rhino' }, dung_a: { name: '糞金龜', group: 'dung' } } },
     // 機器人與耗材（結構同官方設定；數字與官方一致，方便對照）
     buildings: {
@@ -126,6 +126,8 @@ function makeCfg() {
       // 耗材在官方倉庫的「耗材」分類，沒有售價（不能賣）
       dog_food: { name: '狗飼料', category: 'feed', sellPrice: 4, shopOnly: true },
       cat_food: { name: '貓飼料', category: 'feed', sellPrice: 3, shopOnly: true },
+      bird_food: { name: '鳥飼料', category: 'feed', sellPrice: 1, shopOnly: true },
+      frozen_mouse: { name: '冷凍小鼠', category: 'feed', sellPrice: 1, shopOnly: true },
       bug_jelly: { name: '昆蟲果凍', category: 'feed', sellPrice: 1, shopOnly: true },
       part_wheel: { name: '輪子', category: 'part' },
       part_propeller: { name: '螺旋槳', category: 'part' },

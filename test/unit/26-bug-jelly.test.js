@@ -62,7 +62,7 @@ test('兩個開關各管各的：關 autoBuyBugJelly 只買狗飼料；關 autoB
   let ctx = farm({ '5,5': box([BUG]) }, { pets }, { flags: { autoBuyBugJelly: false } });
   await run(ctx, 4);
   assert.deepEqual(ctx.world.shopBuys, [['dog_food', 10]]);
-  ctx = farm({ '5,5': box([BUG]) }, { pets }, { flags: { autoBuyPetFood: false } });
+  ctx = farm({ '5,5': box([BUG]) }, { pets }, { flags: { autoBuyPetFood: false, autoBuyBirdFood: false } }); // 只開果凍
   await run(ctx, 4);
   assert.deepEqual(ctx.world.shopBuys, [['bug_jelly', 10]]);
 });

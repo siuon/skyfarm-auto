@@ -3,7 +3,7 @@
  *
  * 由 Tampermonkey 透過 @require 載入（設定見 skyfarm-auto.loader.user.js）。
  *
- * 功能（0.26.0）：
+ * 功能（0.27.0）：
  *   - Alt+Shift+S：跳出輸入框，輸入「這次要自動種植的作物」（中文名稱或代號皆可）
  *   - Alt+Shift+A：開啟／關閉自動功能（每次載入頁面一律預設 OFF，不會記住 ON）；
  *                  還沒設定作物就按開啟時，會先跳出輸入框，確認後才開始
@@ -62,6 +62,8 @@
  *          遊戲先跳「確定要買嗎？」，核對標題、價格、金幣才按「確定購買」，絕不勾「以後不再詢問」。
  *          昆蟲飼育箱（CONFIG.autoBuyBugJelly）也一樣：每箱每天自己從倉庫扣 1 個昆蟲果凍，沒有就停止成長；
  *          所以果凍也照「箱數 × petFoodLowPerPet／petFoodTargetPerPet」保持庫存，買法、金幣底線都和貓狗飼料共用。
+ *          寵物鳥（CONFIG.autoBuyBirdFood）：每隻每 8 小時自己從倉庫扣 1 份鳥飼料，沒有就餓著、不出門抓蟲；照隻數補，買法同上。
+ *          貓頭鷹不用餵（冷凍小鼠是玩家放在地上引誘牠的道具），腳本不買。
  *      12. 堆肥桶（CONFIG.autoCompost，預設開，可以有很多個、每座島都行）：桶有空位、倉庫的便便（4）與雜草（2）夠一批就投料，
  *          一次投到放滿（Lv5 一桶 5 批）；做好的有機肥由 autoCollectMachines 收。便便和雜草都是免費原料，不花金幣。
  *          堆肥桶只看 autoCompost，和下面的 autoLoadMachines 無關。有機肥在倉庫的庫存到 machineMaxStock 就先不投
@@ -129,7 +131,7 @@
   'use strict';
 
   const NAME = 'SkyFarmAuto';
-  const VERSION = '0.26.0';
+  const VERSION = '0.27.0';
   const BADGE_ID = 'skyfarm-auto-badge';
   const PANEL_ID = 'skyfarm-auto-panel';
   const SETTINGS_PANEL_ID = 'skyfarm-auto-settings-panel';
@@ -201,6 +203,7 @@
 
     autoBuyPetFood: true, // 貓、狗吃倉庫裡的狗飼料／貓飼料（遊戲自己扣），沒庫存就餓著；庫存不夠時到倉庫的「飼料商店」分頁買（會花金幣）
     autoBuyBugJelly: true, // 昆蟲飼育箱每箱每天吃 1 個昆蟲果凍（遊戲自己從倉庫扣），沒有就停止成長；庫存不夠時到浮島雜貨店買（會花金幣；低水位、目標、金幣底線和貓狗飼料共用，以「箱」計）
+    autoBuyBirdFood: true, // 寵物鳥每隻每 8 小時吃 1 份鳥飼料（遊戲自己從倉庫扣），沒有就不出門抓蟲；庫存不夠時到浮島雜貨店買（會花金幣；低水位、目標、金幣底線和貓狗飼料共用，以「隻」計）
     petFoodLowPerPet: 4, // 狗（貓）飼料的庫存低於「狗（貓）的隻數 × 這個數」，或有狗（貓）餓著，就補貨
     petFoodTargetPerPet: 10, // 補貨補到每隻這麼多份（一次買 10 份，一次最多買 5 次）
     minCoinsAfterBuyPetFood: 100, // 買飼料後至少要剩多少金幣
@@ -1238,7 +1241,7 @@
   }
 
   // 哪些飼料要補貨：{ kind, item, name, pets（隻數；果凍是箱數）, hungry, stock, target, lots, price（一次買 10 份的價格）}
-  // 開關（autoBuyPetFood、autoBuyBugJelly）在這裡看：關掉的就不列
+  // 開關（autoBuyPetFood、autoBuyBirdFood、autoBuyBugJelly）在這裡看：關掉的就不列
   function petFoodJobs(g) {
     const { S, CFG } = g;
     const pets = Array.isArray(S.pets) ? S.pets : [];
@@ -1246,6 +1249,8 @@
     const out = [];
     const eaters = [];
     if (CONFIG.autoBuyPetFood) for (const [kind, item] of PET_FOOD) eaters.push([kind, item, pets.filter((P) => P && P.kind === kind)]);
+    // 寵物鳥：要住在鳥屋（B.house）的才會吃；沒有 kind 欄位，另外放在 S.birds40
+    if (CONFIG.autoBuyBirdFood) eaters.push(['bird', 'bird_food', (Array.isArray(S.birds40) ? S.birds40 : []).filter((B) => B && B.house != null)]);
     if (CONFIG.autoBuyBugJelly) eaters.push(['bug', 'bug_jelly', jellyBoxes(g)]);
     for (const [kind, item, mine] of eaters) {
       if (!(shop[item] > 0)) continue;
@@ -2605,8 +2610,8 @@
       partsHint = '';
     }
 
-    // 寵物（貓、狗）的飼料、飼育箱的昆蟲果凍庫存不夠：到浮島雜貨店買（會花金幣，有開關與金幣底線）
-    if (CONFIG.autoBuyPetFood || CONFIG.autoBuyBugJelly) {
+    // 寵物（貓、狗、鳥）的飼料、飼育箱的昆蟲果凍庫存不夠：到浮島雜貨店買（會花金幣，有開關與金幣底線）
+    if (CONFIG.autoBuyPetFood || CONFIG.autoBuyBirdFood || CONFIG.autoBuyBugJelly) {
       const petJobs = petFoodJobs(g);
       const spot = petJobs.length ? shopSpot(g) : null;
       if (!petJobs.length) petFoodHint = '';
@@ -2914,6 +2919,10 @@
   function petsInfo(g) {
     const pets = Array.isArray(g.S.pets) ? g.S.pets : [];
     const o = { total: pets.length, hungry: 0, dogs: 0, cats: 0, dogFood: (g.S.inv && g.S.inv.dog_food) || 0, catFood: (g.S.inv && g.S.inv.cat_food) || 0 };
+    const birds = (Array.isArray(g.S.birds40) ? g.S.birds40 : []).filter(Boolean);
+    o.birds = birds.length;
+    o.birdsHungry = birds.filter((B) => B.hungry).length;
+    o.birdFood = (g.S.inv && g.S.inv.bird_food) || 0;
     const boxes = jellyBoxes(g);
     o.bugBoxes = boxes.length;
     o.bugBoxesHungry = boxes.filter((X) => X.hungry).length;
@@ -3085,6 +3094,7 @@
         '\n島 ' + G.maps.current + '/' + G.maps.total + (G.expandMode ? '｜擴地模式中（腳本暫停）' : '') +
         '｜等耗材的機器人 ' + G.robotParts.total + ' 台' +
         '\n寵物：' + G.pets.dogs + ' 狗 ' + G.pets.cats + ' 貓｜餓著 ' + G.pets.hungry + '｜狗飼料 ' + G.pets.dogFood + '／貓飼料 ' + G.pets.catFood +
+        (G.pets.birds ? '\n寵物鳥：' + G.pets.birds + ' 隻｜餓著 ' + G.pets.birdsHungry + '｜鳥飼料 ' + G.pets.birdFood : '') +
         (G.pets.bugBoxes ? '\n飼育箱：' + G.pets.bugBoxes + ' 箱｜缺飼料 ' + G.pets.bugBoxesHungry + '｜昆蟲果凍 ' + G.pets.bugJelly : '') +
         (G.maps.total > 1
           ? '\n島嶼：' + (G.maps.mode === 'all' ? '全島輪流' : '只做這座') + '｜有事做：' +
@@ -3347,8 +3357,9 @@
       bool('buyFeedWhenShort', '飼料不夠時補買', '倉庫飼料不夠時，在遊戲自己開著「飼料不夠時自動買」的前提下，用金幣照商店價補買。會花金幣。'),
       num('minCoinsAfterBuyFeed', '補買飼料後至少保留金幣', '補買飼料後金幣要還有這麼多，才會補買。', 0, 10000000, '金幣'),
       bool('autoBuyPetFood', '貓狗飼料自動補貨', '貓、狗自己從倉庫扣狗飼料／貓飼料，沒有就餓著。庫存不夠時到倉庫的「飼料商店」買 10 份。會花金幣；遊戲的確認視窗會核對後才按。'),
+      bool('autoBuyBirdFood', '鳥飼料自動補貨', '寵物鳥每隻每 8 小時自己從倉庫扣 1 份鳥飼料，沒有就餓著、不出門抓蟲。庫存不夠時到「浮島雜貨店」買 10 份。會花金幣；低水位、目標、保留金幣和下面的寵物飼料共用（以「隻」計）。'),
       bool('autoBuyBugJelly', '昆蟲果凍自動補貨', '昆蟲飼育箱每箱每天自己從倉庫扣 1 個昆蟲果凍，沒有就停止成長。庫存不夠時到「浮島雜貨店」買 10 個。會花金幣；低水位、目標、保留金幣和下面的寵物飼料共用（以「箱」計）。只養糞金龜的箱子吃糞便，不算。'),
-      num('petFoodLowPerPet', '補貨低水位（每隻／每箱幾份）', '狗（貓）飼料庫存低於「隻數 × 這個數」、昆蟲果凍低於「飼育箱數 × 這個數」，或有餓著的就補貨。不能大於補貨目標。', 1, 100, '份'),
+      num('petFoodLowPerPet', '補貨低水位（每隻／每箱幾份）', '狗、貓、鳥的飼料庫存低於「隻數 × 這個數」、昆蟲果凍低於「飼育箱數 × 這個數」，或有餓著的就補貨。不能大於補貨目標。', 1, 100, '份'),
       num('petFoodTargetPerPet', '補貨目標（每隻／每箱幾份）', '補貨補到每隻（每箱）這麼多份（一次買 10 份、一次最多買 5 次）。不能小於低水位。', 1, 100, '份'),
       num('minCoinsAfterBuyPetFood', '買寵物飼料後至少保留金幣', '買完金幣要還有這麼多才買。', 0, 10000000, '金幣'),
       num('petFoodRetryMs', '補貨失敗的重試間隔', '補貨沒成功（金幣不夠、倉庫沒空位…）時，隔多久才再試。', 1000, 3600000, SECS),
