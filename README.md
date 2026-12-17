@@ -15,7 +15,7 @@
 
 ## 對應的官方遊戲版號
 
-測試對應的官方版號記錄在 [`test/GAME_VERSION.json`](test/GAME_VERSION.json)（目前：**2.72.1-ea87733ad2**）。
+測試對應的官方版號記錄在 [`test/GAME_VERSION.json`](test/GAME_VERSION.json)（檔案裡的 `version` 就是目前對應的版號）。
 它只會在「契約測試對該版號的官方檔案全部通過」之後才更新（`npm run record-version`）。
 
 ## 測試
@@ -26,7 +26,8 @@
 | --- | --- |
 | `npm test` | 單元測試（`test/unit`）＋發佈一致性測試（`test/release`），離線可跑 |
 | `npm run test:contract` | 下載官方遊戲到 `.cache/game/`，確認腳本依賴的介面、選擇器、設定欄位都還在 |
-| `npm run check-version` | 比對官方遊戲目前版號與測試對應的版號；不一致結束碼 1 |
+| `npm run check-version` | 比對官方遊戲目前版號與測試對應的版號；不一致就**列出這次更新的項目**，結束碼 1 |
+| `npm run game-changes` | 只列出官方最新版和測試對應版本之間的更新項目 |
 | `npm run mutation` | 突變檢查：把關鍵安全判斷逐一改壞，每個都必須讓測試變紅 |
 | `npm run record-version` | 契約測試全過後，記下新的官方版號 |
 | `npm run verify` | 全部依序執行 |
@@ -45,7 +46,9 @@
 
 1. **先確認官方版號**：`npm run check-version`。
    - 一致 → 直接做新需求。
-   - 不一致（遊戲更新了）→ **先調整測試**：`npm run test:contract` 看哪裡不符，修正 `test/` 內的假遊戲、
+   - 不一致（遊戲更新了）→ 會自動列出這次更新的項目（使用者 2026-12-17 要求：檢查到更新就要列給他看）：官方沒有更新公告，
+     所以比對新舊版原始碼裡「標了版本的註解標題」與 `game-config.json`；上一版留在 `.cache/baseline/`，沒有的話只依版本號列標題。
+     接著**先調整測試**：`npm run test:contract` 看哪裡不符，修正 `test/` 內的假遊戲、
      假 DOM、契約清單（必要時再修腳本），再 `npm run record-version` 記下新版號；然後才做新需求。
 2. 改程式，同時補測試。
 3. **commit 前先用測試驗證**：`git config core.hooksPath tools/hooks` 啟用 pre-commit hook 後，每次 commit 會自動跑

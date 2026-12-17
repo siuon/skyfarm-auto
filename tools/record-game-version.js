@@ -3,12 +3,13 @@
  * 記下「測試對應的官方版號」。流程：
  *   1. 下載最新版官方檔案到 .cache/game/
  *   2. 對它跑契約測試；沒有全部通過就不更新（避免在沒驗證的情況下宣稱對應新版）
- *   3. 通過才寫入 test/GAME_VERSION.json
+ *   3. 通過才寫入 test/GAME_VERSION.json，並把這一版留在 .cache/baseline/（下次更新時比對用）
  */
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { fetchGame, CACHE_DIR } = require('./fetch-game');
+const { saveBaseline } = require('./game-changes');
 
 const ROOT = path.join(__dirname, '..');
 const RECORD = path.join(ROOT, 'test', 'GAME_VERSION.json');
@@ -30,6 +31,7 @@ async function main() {
     previous: prev ? { version: prev.version, configVersion: prev.configVersion } : null,
   };
   fs.writeFileSync(RECORD, JSON.stringify(next, null, 2) + '\n');
+  saveBaseline(CACHE_DIR); // 留著這一版，下次遊戲更新時拿來比對「更新了什麼」
   console.log('已記下對應的官方版號：' + next.version + '（config ' + next.configVersion + '）');
   return 0;
 }
