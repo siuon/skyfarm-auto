@@ -3,7 +3,7 @@
  *
  * 由 Tampermonkey 透過 @require 載入（設定見 skyfarm-auto.loader.user.js）。
  *
- * 功能（0.27.0）：
+ * 功能（0.28.0）：
  *   - Alt+Shift+S：跳出輸入框，輸入「這次要自動種植的作物」（中文名稱或代號皆可）
  *   - Alt+Shift+A：開啟／關閉自動功能（每次載入頁面一律預設 OFF，不會記住 ON）；
  *                  還沒設定作物就按開啟時，會先跳出輸入框，確認後才開始
@@ -43,6 +43,9 @@
  *          但點擊只作用在畫面上那座；腳本先乾跑規劃每座島（不動任何東西）判斷有沒有事做，只切去有事做的島（點右側「農場 N」，和你點的一樣），
  *          做完回「家島」（按開始時看的那座、或你最後手動切到的那座）。你手動切島時，那座就是家島，30 秒內不自己切走。
  *          切島會讓畫面跟著換、鏡頭重新對焦（你自己調的縮放會被重設）。細節見下方「多座島」一節。
+ *          主島以外的島，收成（作物、動物產物、果樹、魚、蜂蜜、機器成品）是先放那座島的「轉運貨架」，不進農產倉庫：
+ *          還沒放貨架、蓋傳送門，或貨架放不下時，遊戲不讓收，所以腳本也不切過去點，右下角會寫是哪座島、為什麼；
+ *          等列車運走、有空位了就自己去收。放貨架、蓋傳送門、升級貨架、派列車都要花錢或要你決定，腳本不碰。
  *       8. 果樹結果了 → 採收；有蟲 → 抓蟲。魚池有魚長成了 → 收成；機器做好了 → 收成品；
  *          蜂箱裡存了蜂蜜 → 收進倉庫（點到沒蜂蜜的蜂箱會跳蜂箱面板，所以只點有蜂蜜的）。
  *          （都只在倉庫放得下時才收。補魚苗、升級機器一律不碰。）
@@ -131,7 +134,7 @@
   'use strict';
 
   const NAME = 'SkyFarmAuto';
-  const VERSION = '0.27.0';
+  const VERSION = '0.28.0';
   const BADGE_ID = 'skyfarm-auto-badge';
   const PANEL_ID = 'skyfarm-auto-panel';
   const SETTINGS_PANEL_ID = 'skyfarm-auto-settings-panel';
@@ -274,6 +277,7 @@
   const cooldown = new Map(); // 格子座標 → { kind, until, fails }，避免對同一格狂點
   const partsBlocked = new Map(); // 充電樁種類 → 換耗材沒成功時，暫停到什麼時候再試
   const partsWhy = new Map(); // 充電樁種類 → 還沒換成的原因（寫在右下角標籤上）
+  let shelfHint = ''; // 別座島因為轉運貨架放不下（或還沒設好）而沒收的東西，寫在狀態列
   let partsHint = '';
   let petFoodBlockedUntil = 0; // 補寵物飼料沒成功時，暫停到什麼時候再試
   let petFoodHint = ''; // 寫在狀態列的原因
@@ -325,6 +329,28 @@
       free: cap === null ? null : Math.max(0, cap - used),
       fullFlag: !!(btn && btn.classList.contains('full')),
     };
+  }
+
+  // 主島以外的島：作物、動物產物、果樹、魚、蜂蜜、機器成品不進農產倉庫，而是先放「那座島的轉運貨架」（遊戲 2.69 起），
+  // 沒放貨架、沒蓋傳送門、或貨架放不下時，遊戲不讓收（只跳提示）。糞便、雜草不受影響，照舊直接進農產倉庫。
+  // 回傳 { free: 貨架還放得下幾份, ready: 貨架和傳送門都設好了沒 }；null＝這座島直接進農產倉庫（主島，或遊戲沒有這個介面）。
+  // 放不放得下直接問遊戲自己的判斷 window.__farm269.shWhy269(島, 份數)（null＝可以），不自己複製容量算法（貨架有等級、可以有好幾座）。
+  function shelfRoom(mi) {
+    const a = window.__farm269;
+    if (!a || typeof a.shWhy269 !== 'function' || mi === (a.MAIN269 || 0)) return null;
+    try {
+      const fits = (n) => !a.shWhy269(mi, n);
+      if (!fits(1)) return { free: 0, ready: typeof a.missing269 === 'function' ? !a.missing269(mi).length : true };
+      let lo = 1, hi = 4096; // 一座島最多 4 座貨架、每座最多 220 份
+      while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2);
+        if (fits(mid)) lo = mid;
+        else hi = mid - 1;
+      }
+      return { free: lo, ready: true };
+    } catch (e) {
+      return null;
+    }
   }
 
   // 遊戲的「擴地模式」（按了「擴地」、還沒結束）：左上狀態列會有「擴地模式：點虛線區塊購買」。
@@ -1679,8 +1705,17 @@
     const storageFull = info.free === 0 || (info.free === null && info.fullFlag);
 
     // 收成需要倉庫放得下；放不下就先不收（避免遊戲跳出「倉庫滿了」詢問，改由賣出流程騰出空間）
-    const canHarvest = CONFIG.autoHarvest && !storageFull;
-    let room = info.free === null ? Infinity : info.free;
+    // 主島以外的島：看的是那座島轉運貨架的空位（見 shelfRoom），和農產倉庫滿不滿無關
+    const shelf = shelfRoom(mi);
+    const canHarvest = CONFIG.autoHarvest && (shelf ? shelf.free > 0 : !storageFull);
+    const mainFree = info.free === null ? Infinity : info.free;
+    let room = shelf ? shelf.free : mainFree; // 收成（作物、動物產物、果樹、魚、蜂蜜、機器成品）還放得下幾份
+    let bagUsed = 0; // 在別座島時，糞便、雜草這個週期已經排了幾份（它們一律進農產倉庫）
+    const bagRoom = () => (shelf ? mainFree - bagUsed : room);
+    const bagTake = (n) => {
+      if (shelf) bagUsed += n;
+      else room -= n;
+    };
     const canPlant = CONFIG.autoPlant && S.player.coins >= seed.seedCost + CONFIG.minCoinsAfterPlant;
 
     // 澆水：濕度 T.m 是 0～moistMaxLevel 級，每澆一下 +1 級、花 waterPerTap 滴雨水。
@@ -1711,7 +1746,8 @@
     let coinsLeft = S.player.coins; // 規劃時還剩多少金幣（只有 buyFeedWhenShort 會用到）
     let hungryAnimals = 0; // 餓了的動物隻數
     let hungryUnfed = 0; // 其中因為飼料不夠而沒餵的
-    let blockedPick = false; // 有東西可收但倉庫沒空位
+    let blockedPick = false; // 有東西可收但倉庫（別座島：轉運貨架）沒空位
+    let blockedBag = false; // 有糞便可撿但農產倉庫沒空位
     let wantSell = false; // 規劃時發現要先賣出（倉庫放不下、金幣不夠買種子）；乾跑時只回報、不設旗標
     let others = 0; // 田裡其他種類的作物（還在長，不澆水也不處理）
     const otherRipe = []; // 田裡其他種類、已經成熟的作物：[格子, 產量]（等其他東西都排好、算過剩餘空位再決定收不收）
@@ -1834,11 +1870,11 @@
         if (cdk && cdk.until > now) continue;
         if (T.t === 'poop') {
           if (!CONFIG.autoPickPoop) continue;
-          if (room >= 1) {
+          if (bagRoom() >= 1) {
             pickups.push([k, 'poop']);
-            room -= 1;
+            bagTake(1);
           } else {
-            blockedPick = true;
+            blockedBag = true;
           }
         } else {
           const A = CFG.animals[T.id];
@@ -1941,7 +1977,7 @@
             room -= need;
           } else {
             ripeBlocked += 1;
-            if (CONFIG.autoSell) wantSell = true; // 倉庫還有空位但放不下這次收成：也要賣出騰空間，否則會一直卡住
+            if (CONFIG.autoSell && !shelf) wantSell = true; // 倉庫還有空位但放不下這次收成：也要賣出騰空間，否則會一直卡住（賣主島的東西騰不出貨架，所以別座島不賣）
           }
         } else {
           if (!T.crop.wither) {
@@ -1975,7 +2011,7 @@
         .join('、');
       hints.push(hungryUnfed + ' 隻動物餓了但飼料不夠（' + lack + '）');
     }
-    if (ripeBlocked > 0) hints.push('倉庫放不下，' + ripeBlocked + ' 格成熟作物還沒收');
+    if (ripeBlocked > 0 && !shelf) hints.push('倉庫放不下，' + ripeBlocked + ' 格成熟作物還沒收');
     if (unaffordable > 0) {
       const need = seed.seedCost + CONFIG.minCoinsAfterPlant;
       const have = Math.floor(S.player.coins);
@@ -2026,16 +2062,22 @@
         otherBlocked += 1;
       }
     }
-    if (otherBlocked > 0) hints.push('倉庫空位不多，' + otherBlocked + ' 格其他作物先不收');
+    if (otherBlocked > 0 && !shelf) hints.push('倉庫空位不多，' + otherBlocked + ' 格其他作物先不收');
+    // 別座島收不了：說清楚是貨架還沒設好、還是滿了（這兩種都要玩家處理，輔助不蓋東西、不升級）
+    let shelfNote = '';
+    if (shelf && (ripeBlocked > 0 || otherBlocked > 0 || blockedPick)) {
+      shelfNote = '第 ' + (mi + 1) + ' 座島' + (shelf.ready ? '的轉運貨架放不下了（等列車運回主島，或升級貨架）' : '還沒放好轉運貨架、傳送門，遊戲不讓收成');
+      if (!dry) hints.push(shelfNote);
+    }
 
     // 雜草、草球：拔掉要收進倉庫，只有拔完還剩 weedKeepFree 個空位以上才拔，而且排在其他東西之後，不搶它們的空位。
     // 空位不夠只是暫停，不會因此觸發賣出；倉庫裡的雜草沒有數量上限，等下次賣出設定作物時會一併賣掉（sellWeedsWithCrops）。
     let weedNoRoom = 0; // 空位不夠（拔完要保留 weedKeepFree 格）而先不拔的格數
-    const roomForWeeds = room; // 排完其他東西之後、還沒拔雜草之前剩的空位（標籤用）
+    const roomForWeeds = bagRoom(); // 排完其他東西之後、還沒拔雜草之前剩的空位（標籤用）
     for (const [k, kind, n] of weedCand) {
-      if (room - n >= CONFIG.weedKeepFree) {
+      if (bagRoom() - n >= CONFIG.weedKeepFree) {
         cleanups.push([k, kind]);
-        room -= n;
+        bagTake(n);
       } else {
         weedNoRoom += 1;
       }
@@ -2046,6 +2088,7 @@
       );
     }
     if (islandHint && !dry) hints.push(islandHint); // 有多座島：說明現在在哪座、是全島輪流還是只做這座
+    if (shelfHint && !dry) hints.push(shelfHint);
     if (partsHint) hints.push('機器人耗材：' + partsHint);
     if (petFoodHint && !dry) hints.push('寵物飼料：' + petFoodHint);
     if (dumpHint && !dry) hints.push('倒垃圾：' + dumpHint);
@@ -2055,7 +2098,7 @@
     // 一次只用一種工具：抓蟲要「照顧」工具、播種／收成／魚池要「播種」工具、撿東西要「收成」工具、澆水要「澆水」工具。
     // 目前的工具還有事做就繼續用，做完才換，避免每個週期都來回切換；
     // 要換時優先順序是抓蟲 > 播種收成魚池 > 撿東西雜物 > 澆水。
-    if (blockedPick) {
+    if (blockedBag || (blockedPick && !shelf)) {
       hints.push('倉庫沒空位，暫停收地上的東西、果樹、魚、機器成品、蜂蜜、肉用動物');
       if (CONFIG.autoSell) wantSell = true; // 賣掉設定的作物騰出空間
     }
@@ -2068,7 +2111,7 @@
       hand: handQueue.length > 0,
       water: waters.length + tilts.length > 0, // 扶正也用澆水工具
     };
-    if (dry) return { work: Object.values(work).some(Boolean), needSell: wantSell };
+    if (dry) return { work: Object.values(work).some(Boolean), needSell: wantSell, shelfNote };
     if (wantSell) needSell = true;
     const tool = S.sel.tool;
     const pickMode = () => (work[tool] ? tool : ['care', 'seed', 'hand', 'water'].find((m) => work[m]));
@@ -2407,7 +2450,7 @@
       const spot = shopSpot(g);
       if (spot && spot.mi === mi) work = true; // 浮島雜貨店在這座島、有飼料要補：切過去買
     } // 別座島有老鼠、髒了的貓狗：也是有事做（切過去才點得到）
-    return { work, needSell: !!r.needSell };
+    return { work, needSell: !!r.needSell, shelfNote: r.shelfNote || '' };
   }
 
   // 乾跑其他島，並把「要先賣出」套用到全域（倉庫、金幣是全島共用的）
@@ -2418,6 +2461,7 @@
       plans[mi] = islandPlan(g, mi);
       if (plans[mi].needSell && CONFIG.autoSell) needSell = true;
     }
+    shelfHint = Object.values(plans).map((p) => p.shelfNote).filter(Boolean).join('、');
     return plans;
   }
 
@@ -2572,6 +2616,7 @@
     // 多座島：整理狀態，並乾跑其他島（判斷有沒有事做、順便套用「要先賣出」）
     const multi = islandTrack(g);
     const plans = multi ? planOthers(g) : null;
+    if (!multi) shelfHint = '';
 
     // 天敵（黃鼠狼、狐狸、野狼）出現後只給 60 秒：比賣出、收成都急，先點牠（只在這座島畫面上看得到時；別座島的見 islandAfter）
     if (CONFIG.autoChasePredators && (await critterStep(g, true))) return;
@@ -2910,6 +2955,8 @@
         else if (T.t === 'soil' && isRipe(T, CFG)) o.ripe += 1;
         else if (T.t === 'animal' && T.stack > 0) o.animalsWithProduct += 1;
       }
+      const shelf = shelfRoom(mi);
+      if (shelf) o.shelf = shelf; // 別座島：轉運貨架還放得下幾份、設好了沒
       o.hasWork = islandPlan(g, mi).work;
       return o;
     });

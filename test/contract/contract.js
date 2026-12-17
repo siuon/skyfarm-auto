@@ -101,6 +101,17 @@ module.exports = {
       ],
     },
     {
+      name: '島間運輸：主島以外的島收成先放那座島的轉運貨架，沒設好或放不下就不讓收（shWhy269(島, 份數)，null＝可以）；糞便、雜草照舊進農產倉庫',
+      game: [
+        "window.__farm269 = { TP269, shs269, shOf269, shCap269, shUsed269, shFree269, shPlaced269, portals269, ptTo269, paired269, missing269, ready269,",
+        "openGuide269, shWhy269, MAIN269,",
+        "function shWhy269(mi, need){ if (mi === MAIN269) return null; const m = missing269(mi);",
+        "const why = shWhy269(mi, need); if (why){ toast(why, false, 4200);",
+        "delete M.tiles[k]; invAdd(POOP.item || 'poop', 1);",
+        "if (invFree() >= 1){ invAdd(WEED.item, 1);",
+      ],
+    },
+    {
       name: '垃圾車：每天 16:00 起輪流停靠，停妥（trucksHere65）時用收成／播種工具點垃圾站＝倒垃圾（handDump，付垃圾費、拿回收獎勵，付款不檢查金幣夠不夠）；車不在時點＝開垃圾站面板',
       game: [
         "window.__farm2688 = { trucksHere65: (mi, t) => trucksHere65(mi, t) };",

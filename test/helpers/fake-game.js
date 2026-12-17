@@ -234,9 +234,27 @@ function attachWorld(env, o = {}) {
   };
 
   // ───── 收進倉庫（放不下就跳「農產倉庫滿了」）─────
-  function deliver(goods, finalize) {
+  // 主島以外的島（2.69 起）：先放那座島的轉運貨架；沒設好或放不下＝不讓收、只跳提示（官方 g130 的 deliver 包裝）。
+  // 測試用 maps[i].shelf = { cap, used, ready }；沒寫＝設好了、空位很多。noShelfApi＝舊版遊戲（沒有這個規則）
+  const shelves = (o.maps || []).map((m) => Object.assign({ cap: 1000, used: 0, ready: true, it: {} }, m.shelf || {}));
+  world.shelves = shelves; // shelves[0] 是第 2 座島
+  world.shelfRefused = []; // 被貨架擋下來的點擊：[島, 份數]
+  const shelfWhy = (mi, need) => {
+    const sh = shelves[mi - 1];
+    if (mi === 0 || !sh) return null;
+    if (!sh.ready) return '要放轉運貨架、蓋傳送門，才能收成';
+    return need > sh.cap - sh.used ? '轉運貨架滿了（還剩 ' + (sh.cap - sh.used) + ' 份）' : null;
+  };
+  function deliver(goods, finalize, toMain = false) { // toMain：糞便一律進農產倉庫，不經過轉運貨架
     goods = goods.filter((g) => g.qty > 0);
     const total = goods.reduce((a, g) => a + g.qty, 0);
+    if (S.cur !== 0 && !toMain && !o.noShelfApi) {
+      const why = shelfWhy(S.cur, total), sh = shelves[S.cur - 1];
+      if (why) { world.shelfRefused.push([S.cur, total]); world.toasts.push(why); return false; }
+      for (const g of goods) { sh.it[g.id] = (sh.it[g.id] || 0) + g.qty; sh.used += g.qty; }
+      finalize();
+      return true;
+    }
     if (total <= free()) {
       for (const g of goods) add(g.id, g.qty);
       finalize();
@@ -416,7 +434,7 @@ function attachWorld(env, o = {}) {
       return;
     }
     // 糞便、碎石、草球：除了鏟子，任何工具點下去都撿掉
-    if (T && T.t === 'poop') { deliver([{ id: 'poop', qty: 1 }], () => { delete M.tiles[k]; }); return; }
+    if (T && T.t === 'poop') { deliver([{ id: 'poop', qty: 1 }], () => { delete M.tiles[k]; }, true); return; }
     if (T && T.t === 'debris') { delete M.tiles[k]; return; }
     if (T && T.t === 'weedball') {
       const n = T.n, room = Math.min(n, free());
@@ -894,6 +912,7 @@ function attachWorld(env, o = {}) {
     win.__farm222 = { meteorTap: (x, y) => meteorTap(x, y) };
   }
   win.__farm218 = { CFG, inMap: () => true };
+  if (!o.noShelfApi) win.__farm269 = { MAIN269: 0, shWhy269: shelfWhy, missing269: (mi) => (mi === 0 || shelves[mi - 1].ready ? [] : ['放轉運貨架']) };
   if (!o.noTruckApi) win.__farm2688 = { trucksHere65: (mi) => trucksHereFake(mi) };
   return world;
 }

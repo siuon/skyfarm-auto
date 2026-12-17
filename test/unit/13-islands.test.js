@@ -23,7 +23,7 @@ test('家島沒事做、第 2 座有成熟作物：切過去收成，做完回�
   await run(ctx, 10);
   assert.deepEqual(ctx.world.switches, [1, 0], '去第 2 座、再回第 1 座');
   assert.equal(ctx.world.S.cur, 0);
-  assert.equal(ctx.world.S.inv.wheat, 1, '第 2 座的作物收到了');
+  assert.equal(ctx.world.shelves[0].it.wheat, 1, '第 2 座的作物收到了（進那座島的轉運貨架）');
   assert.equal(ctx.world.S.maps[1].tiles['1,0'].crop.id, 'wheat', '收完補種（和所有空田一樣）');
   assert.deepEqual(wrongIsland(ctx), [], '沒有點錯島');
   assert.ok(ctx.world.acts.every((a) => a.k !== '1,0' || a.cur === 1));
@@ -304,7 +304,7 @@ test('診斷：每座島的概況與有沒有事做；摘要多一行島嶼模�
   const g = ctx.t.describeGame();
   assert.equal(g.islands.length, 2);
   assert.deepEqual({ ...g.islands[0] }, { island: 1, weeds: 0, poop: 0, ripe: 0, animalsWithProduct: 0, hasWork: false });
-  assert.deepEqual({ ...g.islands[1] }, { island: 2, weeds: 1, poop: 0, ripe: 1, animalsWithProduct: 0, hasWork: true });
+  assert.deepEqual(JSON.parse(JSON.stringify(g.islands[1])), { island: 2, weeds: 1, poop: 0, ripe: 1, animalsWithProduct: 0, shelf: { free: 1000, ready: true }, hasWork: true });
   assert.equal(g.maps.mode, 'all');
   ctx.env.key('KeyD');
   await ctx.clock.advance(0);
