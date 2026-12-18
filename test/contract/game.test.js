@@ -16,7 +16,8 @@ const need = (f) => {
   assert.ok(fs.existsSync(p), '找不到 .cache/game/' + f + '，請先跑 npm run fetch-game');
   return fs.readFileSync(p, 'utf8');
 };
-const html = need('index.html');
+const page = need('index.html');
+const html = need('game-full.txt'); // 頁面＋遊戲分包（2.72.9 起程式在 js/pNN.js）接起來的完整原始碼
 const version = JSON.parse(need('version.json'));
 const CFG = JSON.parse(need('game-config.json'));
 
@@ -33,7 +34,8 @@ test('官方版號資訊完整，設定檔版本與 version.json 一致', () => 
 });
 
 test('網頁是遊戲本體', () => {
-  assert.ok(html.includes('<title>浮島農場 SkyFarm</title>'));
+  assert.ok(page.includes('<title>浮島農場 SkyFarm</title>'));
+  assert.ok(html.length > page.length * 10 || html === page, '遊戲程式有接進來（2.72.9 起在分包裡）');
 });
 
 for (const { id, game } of contract.ids) {

@@ -107,7 +107,8 @@ function changeLines({ newHtml, oldHtml, newCfg, oldCfg, recordedVersion }) {
 function readBaseline(recordedVersion, dir = BASELINE_DIR) {
   try {
     if (JSON.parse(fs.readFileSync(path.join(dir, 'version.json'), 'utf8')).version !== recordedVersion) return null;
-    return { html: fs.readFileSync(path.join(dir, 'index.html'), 'utf8'), cfg: JSON.parse(fs.readFileSync(path.join(dir, 'game-config.json'), 'utf8')) };
+    const full = path.join(dir, 'game-full.txt'); // 2.72.9 以前的備份沒有這個檔：程式本來就在 index.html 裡
+    return { html: fs.readFileSync(fs.existsSync(full) ? full : path.join(dir, 'index.html'), 'utf8'), cfg: JSON.parse(fs.readFileSync(path.join(dir, 'game-config.json'), 'utf8')) };
   } catch (e) {
     return null;
   }
@@ -116,7 +117,7 @@ function readBaseline(recordedVersion, dir = BASELINE_DIR) {
 // 契約測試通過、記下版號時，把那一版留著當下次比對的「上一版」
 function saveBaseline(fromDir, dir = BASELINE_DIR) {
   fs.mkdirSync(dir, { recursive: true });
-  for (const f of ['index.html', 'game-config.json', 'version.json']) fs.copyFileSync(path.join(fromDir, f), path.join(dir, f));
+  for (const f of ['index.html', 'game-full.txt', 'game-config.json', 'version.json']) if (fs.existsSync(path.join(fromDir, f))) fs.copyFileSync(path.join(fromDir, f), path.join(dir, f));
 }
 
 // 下載最新版並列出更新項目
@@ -126,7 +127,7 @@ async function describeUpdate() {
   await fetchGame();
   const base = readBaseline(recorded.version);
   return changeLines({
-    newHtml: fs.readFileSync(path.join(CACHE_DIR, 'index.html'), 'utf8'),
+    newHtml: fs.readFileSync(path.join(CACHE_DIR, 'game-full.txt'), 'utf8'),
     newCfg: JSON.parse(fs.readFileSync(path.join(CACHE_DIR, 'game-config.json'), 'utf8')),
     oldHtml: base && base.html,
     oldCfg: base && base.cfg,

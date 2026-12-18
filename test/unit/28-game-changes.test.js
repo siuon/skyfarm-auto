@@ -62,3 +62,29 @@ test('上一版的快取：存得進、讀得回；版號和記錄的不一致�
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+// 遊戲 2.72.9 起程式拆成 js/pNN.js：tools/fetch-game.js 只把它們當文字解析、接起來，絕不執行
+const { packList, packText, fullSource } = require('../../tools/fetch-game');
+
+test('分包清單：只認 js/pNN.js?v=雜湊，其他網址（別的網站、上一層目錄）一律拒絕；沒有清單＝舊版', () => {
+  assert.deepEqual(packList('const FILE = 1, PK = ["js/p01.js?v=948ec2681b", "js/p02.js?v=d27106aabb"], parts = [];'), ['js/p01.js?v=948ec2681b', 'js/p02.js?v=d27106aabb']);
+  assert.deepEqual(packList('<script>舊版程式直接寫在這裡</script>'), []);
+  for (const bad of ['https://evil.example/p01.js?v=abcdef', '../js/p01.js?v=abcdef', 'js/p01.js', 'js/x.js?v=abcdef', 'js/p01.js?v=abcdef&x=1'])
+    assert.throws(() => packList('PK = ' + JSON.stringify([bad])), /格式不對/, bad);
+});
+
+test('分包內容：只接受「__sfpk(第 n 包, "字串");」，字串用 JSON.parse 解析，夾帶其他程式、編號不對都拒絕', () => {
+  assert.equal(packText('__sfpk(1, "const a = 1;\\nalert(\\"x\\")");\n', 1), 'const a = 1;\nalert("x")');
+  assert.throws(() => packText('__sfpk(2, "a");', 1), /格式不對/);
+  assert.throws(() => packText('__sfpk(1, "a"); fetch("/x");', 1), /格式不對/);
+  assert.throws(() => packText('__sfpk(1, "a" + b);', 1), /格式不對/);
+  assert.throws(() => packText('__sfpk(1, ' + JSON.stringify('x'.repeat(9 * 1024 * 1024)) + ');', 1), /太大/);
+});
+
+test('接起來的原始碼：頁面在前、分包依序接在後面，換上版號；舊版就是頁面本身', () => {
+  const s = fullSource('<html>', ['A __BUIL' + 'D69__ ', 'B'], '9.9.9');
+  assert.match(s, /^<html>\n\/\* 以下是 js\/p01～p02 分包/);
+  assert.ok(s.endsWith('A 9.9.9 B'));
+  assert.doesNotMatch(s, /^\/\* (={5,}|-{5,})/m, '分隔註解不能被當成更新項目的標題');
+  assert.equal(fullSource('<html>', [], '1'), '<html>');
+});
