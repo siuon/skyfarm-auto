@@ -76,11 +76,9 @@ function makeCfg() {
     },
     feedShop: { pasture: 4, corn_cake: 6, fish_feed: 5, dog_food: 8, cat_food: 6, bird_food: 2, frozen_mouse: 6, bug_jelly: 2 },
     bugs261: {
-      box: { id: 'bug_box', cap: 6 },
-      effects: { lady: { area: 5 }, twentyeight: { eatsCrops: ['tomato', 'eggplant'], area: 3, yieldMult: 0.8 } },
       rarity: { common: { name: '普通', wildWeight: 70 }, rare: { name: '稀有', wildWeight: 25 }, epic: { name: '珍稀', wildWeight: 5 } },
       species: {
-        twentyeight: { name: '二十八星瓢蟲', group: 'lady', rarity: 'common' }, sevenspot: { name: '七星瓢蟲', group: 'lady', rarity: 'common' },
+        twentyeight: { name: '二十八星瓢蟲', group: 'lady', rarity: 'common' },
         tw_rhino: { name: '台灣獨角仙', group: 'rhino', rarity: 'common' }, dung_a: { name: '糞金龜', group: 'dung', rarity: 'common' },
         thai_rhino: { name: '泰國獨角仙', group: 'rhino', rarity: 'rare' }, hercules: { name: '長戟大兜蟲', group: 'rhino', rarity: 'epic' },
         snow_firefly: { name: '雪螢', group: 'firefly', rarity: 'epic' }, df_a: { name: '薄翅蜻蜓', group: 'dragonfly', rarity: 'common' },

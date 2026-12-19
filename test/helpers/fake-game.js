@@ -515,8 +515,6 @@ function attachWorld(env, o = {}) {
     for (const r of ['common', 'rare', 'epic']) doc._q1.delete('#modalBody .r61-' + r);
     const rar = (CFG.bugs261.species[W.sp] || {}).rarity;
     if (rar) doc.q1('#modalBody .r61-' + rar, new FakeEl(doc, 'span'));
-    doc._q1.delete('#modalBody .cat61 h3');
-    doc.q1('#modalBody .cat61 h3', Object.assign(new FakeEl(doc, 'h3'), { textContent: (CFG.bugs261.species[W.sp] || {}).name || '' }));
     S.bug261.book[W.sp] = { got: 1 }; // 抓到的當下就登記
     const release = () => { if (!o.releaseBroken) S.bug261.rel.push({ sp: W.sp }); };
     world.pendingPrompt = release;

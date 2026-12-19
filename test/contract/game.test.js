@@ -302,14 +302,10 @@ test('設定 bugs261 的稀有度：每種昆蟲都有，珍稀（epic）是野�
   assert.ok(w[0][1].wildWeight < w[1][1].wildWeight);
 });
 
-test('設定 bugs261：會啃作物的只有二十八星瓢蟲（普通級、可以放飼育箱）、種類名字不重複、每箱 6 隻、有一半機會留下遺體', () => {
+test('設定 bugs261：會啃作物的只有二十八星瓢蟲（普通級，所以會放生）、有一半機會留下遺體', () => {
   const B = CFG.bugs261;
   assert.deepEqual(Object.keys(B.effects).filter((k) => Array.isArray(B.effects[k].eatsCrops)), ['twentyeight']);
   assert.equal(B.species.twentyeight.rarity, 'common');
-  assert.notEqual(B.species.twentyeight.group, 'dragonfly', '蜻蜓不能放飼育箱');
-  const names = Object.values(B.species).map((d) => d.name);
-  assert.equal(new Set(names).size, names.length, '腳本用視窗上的名字認種類');
-  assert.equal(B.box.cap, 6);
   assert.equal(B.specimenChance, 0.5);
 });
 

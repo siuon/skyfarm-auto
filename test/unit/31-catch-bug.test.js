@@ -105,7 +105,6 @@ test('預設開啟', () => {
   const C = boot({}, { enable: false }).t.CONFIG;
   assert.equal(C.autoBoxBugs, true);
   assert.equal(C.releaseLowBugs, true);
-  assert.equal(C.boxCropPests, true);
   assert.equal(C.autoPickSpecimens, true);
 });
 
@@ -157,50 +156,12 @@ test('按了放生但遊戲沒有記錄到：不算放生', async () => {
   assert.equal(ctx.t.stats.bugFree, 0);
 });
 
-// ───── 二十八星瓢蟲：放生會啃作物，改放飼育箱（使用者 2026-12-20）─────
-
-const PEST = 'twentyeight';
-const catchOne = async (tiles, flags, sp = PEST, maps) => {
-  const ctx = farm({ tiles: Object.assign({ '1,1': weed() }, tiles), wildBugs: [{ k: '1,1', sp }], maps }, { flags: Object.assign({ islandMode: 'current' }, flags) });
+test('二十八星瓢蟲不放飼育箱：箱子有空位也放生（使用者 2026-12-20）', async () => {
+  const ctx = farm({ tiles: { '5,5': box(), '1,1': weed() }, wildBugs: [{ k: '1,1', sp: 'twentyeight' }] });
   await run(ctx, 3);
-  assert.equal(ctx.world.modal.hidden, true);
+  assert.deepEqual(ctx.world.bugs.released, ['twentyeight']);
+  assert.deepEqual(list(ctx), []);
   assert.equal(ctx.t.stats.clean, 1);
-  return ctx;
-};
-
-test('二十八星瓢蟲：箱子還有 2 個空位就放箱子，不放生', async () => {
-  const ctx = await catchOne({ '5,5': box(4) });
-  assert.equal(list(ctx).length, 5);
-  assert.equal(list(ctx)[4], PEST);
-  nothingLost(ctx);
-});
-
-test('二十八星瓢蟲：只剩最後 1 個空位留給珍稀的，放生；所有島的箱子一起算', async () => {
-  const one = await catchOne({ '5,5': box(5) });
-  assert.deepEqual(one.world.bugs.released, [PEST]);
-  assert.equal(list(one).length, 5);
-  const two = await catchOne({ '5,5': box(5) }, {}, PEST, [{ tiles: { '4,4': box(5) } }]);
-  assert.deepEqual(two.world.bugs.released, []);
-});
-
-test('二十八星瓢蟲：沒有箱子、關掉開關、關掉放飼育箱：照樣放生，不停下來', async () => {
-  for (const [tiles, flags] of [[{}, {}], [{ '5,5': box() }, { boxCropPests: false }], [{ '5,5': box() }, { autoBoxBugs: false }]]) {
-    const ctx = await catchOne(tiles, flags);
-    assert.deepEqual(ctx.world.bugs.released, [PEST]);
-  }
-});
-
-test('二十八星瓢蟲：有空位、但「放進飼育箱」是灰的：放生，不停下來', async () => {
-  const ctx = farm({ tiles: { '5,5': box() }, wildBugs: [{ k: '1,1', sp: PEST }] });
-  ctx.world.S.sel.tool = 'hand';
-  ctx.world.act(1, 1);
-  ctx.doc.querySelector('#modalBody #cBox61').disabled = true;
-  assert.equal(ctx.t.settleCatch(ctx.t.game()), 'released');
-});
-
-test('同樣是瓢蟲，不會啃作物的照樣放生', async () => {
-  const ctx = await catchOne({ '5,5': box() }, {}, 'sevenspot');
-  assert.deepEqual(ctx.world.bugs.released, ['sevenspot']);
 });
 
 // ───── 地上的遺體撿起來做成標本（使用者 2026-12-20）─────

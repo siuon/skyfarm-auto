@@ -33,7 +33,6 @@ module.exports = {
     { prefix: '#modalBody #cBox61', game: ['id="cBox61"', "el.querySelector('#cBox61')"] }, // 「抓到昆蟲」視窗的「放進飼育箱」
     { prefix: '#modalBody #cRel61', game: ['id="cRel61"', "el.querySelector('#cRel61').onclick = () => { pendingPrompt = null; closeModal(); release(); afterAction(); }"] }, // 同一個視窗的「放生」
     { prefix: '#modalBody #ob61', game: ['<canvas id="ob61"></canvas>', "obLoop61(el.querySelector('#ob61'), T, X);"] }, // 飼育箱面板的玻璃箱畫布
-    { prefix: '#modalBody .cat61 h3', game: ['<div class="cat61"><img src="${IMGSRC[\'ui_pg_bug_\' + sp] || \'\'}" alt=""><div><h3>${escapeHTML(D.name || \'\')}</h3>'] }, // 同一個視窗的昆蟲名字
     { prefix: '#modalBody .r61-', game: ['<span class="pill r61-${D.rarity}">'] }, // 同一個視窗的稀有度標籤
     { prefix: '#modalTabs button[data-k="produce"]', game: ['id="modalTabs"', 'data-k='] },
     { prefix: '#modalBody tr[data-bs259] input.cb259', game: ['id="modalBody"', 'data-bs259', 'cb259'] },
