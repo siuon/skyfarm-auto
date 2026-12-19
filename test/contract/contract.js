@@ -31,6 +31,8 @@ module.exports = {
     { prefix: '#modalTabs button[data-k="deco"]', game: ['id="modalTabs"', "if (k === 'deco') queueMicrotask(() => { try { visitCard270(el);"] }, // 倉庫的「裝飾倉庫」分頁（店還收在倉庫時，進店的入口在這裡）
     { prefix: '#modalBody [data-vs270]', game: ['<button class="btn" data-vs270>'] }, // 裝飾倉庫最上面的「進去逛逛」（浮島雜貨店）
     { prefix: '#modalBody #cBox61', game: ['id="cBox61"', "el.querySelector('#cBox61')"] }, // 「抓到昆蟲」視窗的「放進飼育箱」
+    { prefix: '#modalBody #cRel61', game: ['id="cRel61"', "el.querySelector('#cRel61').onclick = () => { pendingPrompt = null; closeModal(); release(); afterAction(); }"] }, // 同一個視窗的「放生」
+    { prefix: '#modalBody .r61-', game: ['<span class="pill r61-${D.rarity}">'] }, // 同一個視窗的稀有度標籤
     { prefix: '#modalTabs button[data-k="produce"]', game: ['id="modalTabs"', 'data-k='] },
     { prefix: '#modalBody tr[data-bs259] input.cb259', game: ['id="modalBody"', 'data-bs259', 'cb259'] },
     { prefix: '#modalBody tr[data-bs259]', game: ['data-bs259'] },
@@ -286,7 +288,16 @@ module.exports = {
         "openModal('抓到昆蟲', null,",
         "`<button class=\"btn\" id=\"cBox61\" ${bx ? '' : 'disabled'}>放進飼育箱</button>`}<button class=\"btn ghost\" id=\"cRel61\">放生</button></div>\n      <p class=\"small\">",
         "X.list.push({ id: nid61(), sp, st: 'adult', p: 0, life: 0 });",
+        "const first = register61(W.sp, 'got')", // 跳視窗之前就記進圖鑑：放生不會少
+        's.rel.push(R);',
         "$('modalClose').onclick = () => { closeModal(); if (pendingPrompt){ const cb = pendingPrompt; pendingPrompt = null; cb('cancel'); } };",
+      ],
+    },
+    {
+      name: '放生的昆蟲、上岸的青蛙會先搶走點擊（開資訊面板）：點老鼠、天敵要避開 RT.critHit 裡的 rel66／frog66',
+      game: [
+        "for (const h of RT.critHit){ if (h.kind !== 'rel66' && h.kind !== 'frog66') continue; const d = Math.hypot(wx - h.x, wy - h.y); if (d < h.r && d < bd){ bd = d; best = h; } }",
+        "r: df ? 18 : 14, kind: 'rel66', R: B });",
       ],
     },
     { name: '動物走離家時點牠的家無效，要有 lastAnimalTap 記號', game: ['function animalAwayFrom', 'lastAnimalTap', 'lastAnimalTapAt'] },

@@ -293,6 +293,15 @@ test('設定 birds240、owls262 與 feedShop：寵物鳥吃鳥飼料、商店有
   assert.equal(CFG.owls262.lure.item, 'frozen_mouse', '冷凍小鼠是引誘道具');
 });
 
+test('設定 bugs261 的稀有度：每種昆蟲都有，珍稀（epic）是野外最少出現的那一級（腳本靠 wildWeight 判斷最高稀有度）', () => {
+  const B = CFG.bugs261;
+  for (const [id, d] of Object.entries(B.species)) assert.ok(B.rarity[d.rarity], id + ' 的稀有度 ' + d.rarity);
+  const w = Object.entries(B.rarity).sort((a, b) => a[1].wildWeight - b[1].wildWeight);
+  assert.equal(w[0][0], 'epic');
+  assert.equal(w[0][1].name, '珍稀');
+  assert.ok(w[0][1].wildWeight < w[1][1].wildWeight);
+});
+
 test('設定 bugs261 與 feedShop：飼育箱每天吃 1 個昆蟲果凍、商店有賣、糞金龜的分類是 dung', () => {
   const B = CFG.bugs261;
   assert.equal(B.box.id, 'bug_box');

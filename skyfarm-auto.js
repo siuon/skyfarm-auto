@@ -3,7 +3,7 @@
  *
  * 由 Tampermonkey 透過 @require 載入（設定見 skyfarm-auto.loader.user.js）。
  *
- * 功能（0.29.0）：
+ * 功能（0.30.0）：
  *   - Alt+Shift+S：跳出輸入框，輸入「這次要自動種植的作物」（中文名稱或代號皆可）
  *   - Alt+Shift+A：開啟／關閉自動功能（每次載入頁面一律預設 OFF，不會記住 ON）；
  *                  還沒設定作物就按開啟時，會先跳出輸入框，確認後才開始
@@ -98,9 +98,10 @@
  *          受傷的動物不排收產物、餵食、出貨（點了只會救護）。全島輪流時，別座島有受傷的動物也算「有事做」。野狼嚇到的家畜沒有點一下就好的辦法，只能等或靠狗。
  *      17. 垃圾車來時倒垃圾（CONFIG.autoDumpTrash，預設開）：每天 16:00 起垃圾車輪流停靠各島，停妥在這座島時用收成工具點垃圾站倒（要付垃圾費，
  *          倒完至少留 minCoinsAfterDumpTrash）；不倒的話 3 天後被代收、費用 ×3。車不在時絕不點垃圾站。掃地機器人基座「換集塵袋」時在面板買 1 個（autoSwapParts）。
- *      18. 抓到昆蟲放進飼育箱（CONFIG.autoBoxBugs，預設開）：「收成」工具點到停著野外昆蟲的格子時，遊戲會先抓到牠、跳出「抓到昆蟲」視窗（你自己點的也一樣），
- *          腳本按「放進飼育箱」，再把原本要點的那一格補點一次。放不進去（沒有箱子、都滿了、螢火蟲的箱子不在河邊、蜻蜓）就停下來等你選，絕不替你放生；
- *          也絕不按這個視窗的「關閉」（那等於放生）。腳本不會主動去找野外的昆蟲來抓。
+ *      18. 抓到昆蟲：「收成」工具點到停著野外昆蟲的格子時，遊戲會先抓到牠（這時就記進圖鑑了）、跳出「抓到昆蟲」視窗（你自己點的也一樣）。
+ *          最高稀有度（珍稀）→ 按「放進飼育箱」（CONFIG.autoBoxBugs，預設開）；以下的（普通、稀有）→ 按「放生」（CONFIG.releaseLowBugs，預設開）；再把原本要點的那一格補點一次。
+ *          珍稀的放不進去（沒有箱子、都滿了、螢火蟲的箱子不在河邊、蜻蜓）就停下來等你選，絕不替你放生；也絕不按這個視窗的「關閉」（那等於放生）。
+ *          腳本不會主動去找野外的昆蟲來抓。點老鼠、天敵時會避開島上放生的昆蟲（點到牠們遊戲會改開昆蟲面板）。
  *       遊戲 2.72 起小選單剛跳出來 350 毫秒內點不算：腳本點小選單按鈕前都先等過（popReady）。
  *       以下三項會用到你的資源，預設關閉，要用請改 CONFIG：
  *          autoWaterTrees（果樹也澆雨水）、autoFeedFish（用倉庫現有的飼料餵魚，不會自動買）、
@@ -137,7 +138,7 @@
   'use strict';
 
   const NAME = 'SkyFarmAuto';
-  const VERSION = '0.29.0';
+  const VERSION = '0.30.0';
   const BADGE_ID = 'skyfarm-auto-badge';
   const PANEL_ID = 'skyfarm-auto-panel';
   const SETTINGS_PANEL_ID = 'skyfarm-auto-settings-panel';
@@ -210,7 +211,8 @@
     autoBuyPetFood: true, // 貓、狗吃倉庫裡的狗飼料／貓飼料（遊戲自己扣），沒庫存就餓著；庫存不夠時到倉庫的「飼料商店」分頁買（會花金幣）
     autoBuyBugJelly: true, // 昆蟲飼育箱每箱每天吃 1 個昆蟲果凍（遊戲自己從倉庫扣），沒有就停止成長；庫存不夠時到浮島雜貨店買（會花金幣；低水位、目標、金幣底線和貓狗飼料共用，以「箱」計）
     autoBuyBirdFood: true, // 寵物鳥每隻每 8 小時吃 1 份鳥飼料（遊戲自己從倉庫扣），沒有就不出門抓蟲；庫存不夠時到浮島雜貨店買（會花金幣；低水位、目標、金幣底線和貓狗飼料共用，以「隻」計）
-    autoBoxBugs: true, // 抓到野外昆蟲（跳出「抓到昆蟲」視窗）時按「放進飼育箱」；放不進去就停下來等你選，不會替你放生
+    autoBoxBugs: true, // 抓到野外昆蟲（跳出「抓到昆蟲」視窗）時按「放進飼育箱」；放不進去就停下來等你選
+    releaseLowBugs: true, // 抓到的昆蟲不是最高稀有度（珍稀）就直接放生，不放進飼育箱；關掉＝不分稀有度都放飼育箱
     petFoodLowPerPet: 4, // 狗（貓）飼料的庫存低於「狗（貓）的隻數 × 這個數」，或有狗（貓）餓著，就補貨
     petFoodTargetPerPet: 10, // 補貨補到每隻這麼多份（一次買 10 份，一次最多買 5 次）
     minCoinsAfterBuyPetFood: 100, // 買飼料後至少要剩多少金幣
@@ -269,7 +271,7 @@
 
   const newStats = () => ({
     harvest: 0, plant: 0, water: 0, pest: 0, pick: 0, sellRuns: 0,
-    clean: 0, fruit: 0, fish: 0, machine: 0, feed: 0, honey: 0, meat: 0, parts: 0, hops: 0, petFood: 0, fert: 0, rat: 0, groom: 0, chase: 0, rescue: 0, dump: 0, bug: 0,
+    clean: 0, fruit: 0, fish: 0, machine: 0, feed: 0, honey: 0, meat: 0, parts: 0, hops: 0, petFood: 0, fert: 0, rat: 0, groom: 0, chase: 0, rescue: 0, dump: 0, bug: 0, bugFree: 0,
   });
   let stats = newStats();
   const wetting = new Set(); // 正在澆到目標濕度的格子（避免在門檻附近來回澆）
@@ -993,12 +995,16 @@
     const cfg = g.CFG && g.CFG.predators;
     const need = Math.min(10, Math.max(1, Math.floor(Number(cfg && cfg.chaseTaps)) || 3));
     try {
-      const h = ((g.RT && g.RT.critHit) || []).find((x) => x.kind === 'pred' && x.Pd === Pd);
+      const hitNow = () => ((g.RT && g.RT.critHit) || []).find((x) => x.kind === 'pred' && x.Pd === Pd);
+      let h = hitNow();
       if (!h) return { ok: false, why: '畫面上找不到' + name };
-      const p = hitScreen(api, h);
-      if (!p) return { ok: false, why: '算不出' + name + '在畫面上的位置' };
       let misses = 0;
       for (let i = 0; i < need + 3 && !Pd.fleeAt && !Pd.done && misses < 2; i++) {
+        h = hitNow() || h;
+        const at = clearPoint(g, h);
+        if (!at) return { ok: false, why: name + '被島上的昆蟲擋住了，等一下再點' };
+        const p = hitScreen(api, at);
+        if (!p) return { ok: false, why: '算不出' + name + '在畫面上的位置' };
         const before = Number(Pd.taps) || 0;
         api.tap(p.x, p.y);
         if ((Number(Pd.taps) || 0) > before || Pd.fleeAt) misses = 0;
@@ -1069,14 +1075,39 @@
     return p && Number.isFinite(p.x) && Number.isFinite(p.y) ? p : null;
   };
 
+  // 放生的昆蟲、上岸的青蛙會在島上到處爬，遊戲把點擊先給牠們（開資訊面板，輔助就會卡在視窗）：
+  // 點老鼠、天敵時，中心被牠們蓋住就改點同一隻身上沒被蓋到、也沒有更靠近別隻的位置；整隻都被蓋住回傳 null（等牠爬走再點）。
+  function clearPoint(g, h) {
+    const hits = (g.RT && g.RT.critHit) || [];
+    const far = (q, x, y) => Math.hypot(q.x - x, q.y - y);
+    const free = (x, y) => !hits.some((q) => (q.kind === 'rel66' || q.kind === 'frog66') && far(q, x, y) < q.r);
+    if (free(h.x, h.y)) return h;
+    for (const part of [0.5, 0.85]) {
+      for (let i = 0; i < 8; i++) {
+        const d = h.r * part, x = h.x + d * Math.cos((i * Math.PI) / 4), y = h.y + d * Math.sin((i * Math.PI) / 4);
+        if (free(x, y) && !hits.some((q) => q.kind !== h.kind && far(q, x, y) < Math.min(q.r, d))) return { x, y };
+      }
+    }
+    return null;
+  }
+
   // 點老鼠：同一處的老鼠 3 下抓 1 隻。老鼠一直在跑，所以每一下都重新讀它現在的位置（中間等一下讓畫面更新）
   async function tapRats(g, api, job) {
     const mi = g.S.cur;
     const before = ratCountOf(g, mi, job.key);
-    for (let i = 0; i < 3; i++) {
-      const h = ((g.RT && g.RT.critHit) || []).find((x) => x.kind === 'rat' && x.key === job.key);
-      if (!h) break;
-      const p = hitScreen(api, h);
+    // 同一處的老鼠點哪一隻都算：挑沒被昆蟲擋住的；全被擋住就等牠們跑開（最多等約 2 秒）
+    for (let taps = 0, waits = 0; taps < 3; taps++) {
+      const rats = ((g.RT && g.RT.critHit) || []).filter((x) => x.kind === 'rat' && x.key === job.key);
+      if (!rats.length) break;
+      let at = null;
+      for (const h of rats) if (!at) at = clearPoint(g, h);
+      if (!at) {
+        if (++waits > 15) return { ok: false, why: '老鼠被島上的昆蟲擋住了，等一下再點' };
+        taps -= 1;
+        await sleep(150);
+        continue;
+      }
+      const p = hitScreen(api, at);
       if (!p) return { ok: false, why: '算不出老鼠在畫面上的位置' };
       api.tap(p.x, p.y);
       if (ratCountOf(g, mi, job.key) < before) break;
@@ -1251,7 +1282,8 @@
   // ───────────────────────── 抓到昆蟲 → 飼育箱 ─────────────────────────
   //
   // 遊戲的規則：用「收成」（或昆蟲）工具點地圖時，那一格停著野外昆蟲的話，這一下就只是抓蟲（原本要做的事沒做），並跳出「抓到昆蟲」視窗：
-  // 放進飼育箱（#cBox61；沒有放得下的箱子時是灰的；蜻蜓沒有這顆，改成「養水蠆」）／放生（#cRel61）。
+  // 放進飼育箱（#cBox61；沒有放得下的箱子時是灰的；蜻蜓沒有這顆，改成「養水蠆」）／放生（#cRel61）。抓到的當下就記進圖鑑了，放生也不會少。
+  // 使用者 2026-12-19 選定：最高稀有度（珍稀）放飼育箱，以下的都放生（包括放生後會啃茄科作物的二十八星瓢蟲）。
   // 兩個地雷：① 這個視窗按「關閉」等於放生；② 視窗還開著時又抓到第二隻，第一隻會憑空消失（遊戲只記得最後一隻）。
   // 所以每次點地圖都走 tapMap：點完馬上處理這個視窗，處理不了就不再點任何東西。
   const CATCH_TITLE = '抓到昆蟲';
@@ -1266,9 +1298,30 @@
     }
     return n;
   }
-  // 回傳 'none'（沒有這個視窗）／'boxed'（放進飼育箱了）／'stuck'（放不進去，視窗留給玩家）
+  // 視窗上這隻的稀有度：遊戲把它寫在小標籤的樣式名稱上（r61-common／r61-rare／r61-epic）；讀不到回傳 null
+  const bugRarities = (g) => (g.CFG.bugs261 && g.CFG.bugs261.rarity) || {};
+  const catchRarity = (g) => Object.keys(bugRarities(g)).find((r) => document.querySelector('#modalBody .r61-' + r)) || null;
+  // 最高稀有度＝野外最少出現的那一級（wildWeight 最小）
+  function topBugRarity(g) {
+    const R = bugRarities(g);
+    return Object.keys(R).sort((a, b) => R[a].wildWeight - R[b].wildWeight)[0] || null;
+  }
+  const releasedBugs = (g) => (g.S.bug261 && Array.isArray(g.S.bug261.rel) ? g.S.bug261.rel.length : 0);
+  // 回傳 'none'（沒有這個視窗）／'boxed'（放進飼育箱了）／'released'（放生了）／'stuck'（視窗留給玩家）
   function settleCatch(g) {
     if (!catchOpen()) return 'none';
+    const rar = CONFIG.releaseLowBugs ? catchRarity(g) : null;
+    if (rar && rar !== topBugRarity(g)) { // 確定不是最高稀有度才放生（讀不出稀有度時當成要留的）
+      const rel = document.querySelector('#modalBody #cRel61');
+      if (!rel) return 'stuck';
+      const n = releasedBugs(g);
+      rel.click();
+      if (catchOpen() || releasedBugs(g) <= n) return 'stuck';
+      stats.bugFree += 1;
+      lastActionAt = Date.now();
+      log('抓到' + (bugRarities(g)[rar].name || rar) + '的昆蟲，放生了');
+      return 'released';
+    }
     const btn = document.querySelector('#modalBody #cBox61');
     if (!CONFIG.autoBoxBugs || !btn || btn.disabled) return 'stuck';
     const before = boxedBugs(g);
@@ -1288,7 +1341,7 @@
     const why = String((line && line.textContent) || '').trim().replace(/。$/, '').slice(0, 40);
     return '抓到昆蟲，但放不進飼育箱' + (why ? '：' + why : '') + '。請在視窗裡選，選好才會繼續';
   }
-  // 點地圖的一格。那一下被野外昆蟲吃掉時，把昆蟲放進飼育箱再補點同一格（那一下遊戲什麼都還沒做）。
+  // 點地圖的一格。那一下被野外昆蟲吃掉時，把昆蟲放進飼育箱（或放生）再補點同一格（那一下遊戲什麼都還沒做）。
   // 回傳 false＝「抓到昆蟲」的視窗還開著：呼叫的人要馬上停手，也不可以去按視窗的「關閉」
   function tapMap(g, x, y) {
     for (let i = 0; i < 6; i++) {
@@ -2665,9 +2718,10 @@
         needSell = true;
         return;
       }
-      // 抓到昆蟲（輔助點到的、或你自己點的）：放進飼育箱
+      // 抓到昆蟲（輔助點到的、或你自己點的）：珍稀的放進飼育箱，其他放生
       if (catchOpen()) {
-        setStatus(settleCatch(g) === 'boxed' ? '抓到昆蟲，放進飼育箱了' : catchStuckText());
+        const r = settleCatch(g);
+        setStatus(r === 'boxed' ? '抓到昆蟲，放進飼育箱了' : r === 'released' ? '抓到昆蟲，不是最高稀有度，放生了' : catchStuckText());
         return;
       }
       setStatus('有視窗開啟（' + modalTitle() + '），暫停中');
@@ -2971,7 +3025,7 @@
         '果樹 ' + stats.fruit + '｜魚池 ' + stats.fish + '｜機器 ' + stats.machine + '｜雜物 ' + stats.clean +
           '｜餵食 ' + stats.feed
       );
-      lines.push('蜂蜜 ' + stats.honey + '｜出貨 ' + stats.meat + '｜換耗材 ' + stats.parts + '｜寵物飼料 ' + stats.petFood + '｜施肥 ' + stats.fert + '｜抓老鼠 ' + stats.rat + '｜梳毛 ' + stats.groom + '｜趕天敵 ' + stats.chase + '｜救護 ' + stats.rescue + '｜倒垃圾 ' + stats.dump + '｜昆蟲 ' + stats.bug);
+      lines.push('蜂蜜 ' + stats.honey + '｜出貨 ' + stats.meat + '｜換耗材 ' + stats.parts + '｜寵物飼料 ' + stats.petFood + '｜施肥 ' + stats.fert + '｜抓老鼠 ' + stats.rat + '｜梳毛 ' + stats.groom + '｜趕天敵 ' + stats.chase + '｜救護 ' + stats.rescue + '｜倒垃圾 ' + stats.dump + '｜昆蟲 ' + stats.bug + '｜放生 ' + stats.bugFree);
       if (islandLine) lines.push(islandLine);
       // 上一次真的做成事的時間：數字不動、又一直很久以前，就是停住了，看下一行的原因
       lines.push(lastActionAt ? '上次動作：' + fmtSec((Date.now() - lastActionAt) / 1000) + '前' : '開啟後還沒做成任何事');
@@ -3478,7 +3532,8 @@
       bool('autoBuyPetFood', '貓狗飼料自動補貨', '貓、狗自己從倉庫扣狗飼料／貓飼料，沒有就餓著。庫存不夠時到倉庫的「飼料商店」買 10 份。會花金幣；遊戲的確認視窗會核對後才按。'),
       bool('autoBuyBirdFood', '鳥飼料自動補貨', '寵物鳥每隻每 8 小時自己從倉庫扣 1 份鳥飼料，沒有就餓著、不出門抓蟲。庫存不夠時到「浮島雜貨店」買 10 份。會花金幣；低水位、目標、保留金幣和下面的寵物飼料共用（以「隻」計）。'),
       bool('autoBuyBugJelly', '昆蟲果凍自動補貨', '昆蟲飼育箱每箱每天自己從倉庫扣 1 個昆蟲果凍，沒有就停止成長。庫存不夠時到「浮島雜貨店」買 10 個。會花金幣；低水位、目標、保留金幣和下面的寵物飼料共用（以「箱」計）。只養糞金龜的箱子吃糞便，不算。'),
-      bool('autoBoxBugs', '抓到昆蟲放進飼育箱', '收成時點到停在那一格的野外昆蟲（或你自己點到），遊戲會跳出「抓到昆蟲」視窗：自動按「放進飼育箱」再繼續。沒有箱子、箱子滿了、螢火蟲的箱子不在河邊、或抓到蜻蜓時放不進去，會停下來等你選，不會替你放生。箱子裡有昆蟲後每天會吃 1 個昆蟲果凍。'),
+      bool('autoBoxBugs', '抓到昆蟲放進飼育箱', '收成時點到停在那一格的野外昆蟲（或你自己點到），遊戲會跳出「抓到昆蟲」視窗：自動按「放進飼育箱」再繼續。沒有箱子、箱子滿了、螢火蟲的箱子不在河邊、或抓到蜻蜓時放不進去，會停下來等你選。箱子裡有昆蟲後每天會吃 1 個昆蟲果凍。'),
+      bool('releaseLowBugs', '珍稀以下的昆蟲直接放生', '抓到普通、稀有的昆蟲就自動放生，只有最高稀有度（珍稀）才放進飼育箱。抓到的當下就記進圖鑑了，放生不會少。注意二十八星瓢蟲也會放生，牠會啃附近的茄科作物。關掉的話不分稀有度都放飼育箱。'),
       num('petFoodLowPerPet', '補貨低水位（每隻／每箱幾份）', '狗、貓、鳥的飼料庫存低於「隻數 × 這個數」、昆蟲果凍低於「飼育箱數 × 這個數」，或有餓著的就補貨。不能大於補貨目標。', 1, 100, '份'),
       num('petFoodTargetPerPet', '補貨目標（每隻／每箱幾份）', '補貨補到每隻（每箱）這麼多份（一次買 10 份、一次最多買 5 次）。不能小於低水位。', 1, 100, '份'),
       num('minCoinsAfterBuyPetFood', '買寵物飼料後至少保留金幣', '買完金幣要還有這麼多才買。', 0, 10000000, '金幣'),

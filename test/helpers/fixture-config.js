@@ -75,7 +75,15 @@ function makeCfg() {
       well: { name: '水井', kind: 'well' },
     },
     feedShop: { pasture: 4, corn_cake: 6, fish_feed: 5, dog_food: 8, cat_food: 6, bird_food: 2, frozen_mouse: 6, bug_jelly: 2 },
-    bugs261: { species: { tw_rhino: { name: '台灣獨角仙', group: 'rhino' }, dung_a: { name: '糞金龜', group: 'dung' }, snow_firefly: { name: '雪螢', group: 'firefly' }, df_a: { name: '蜻蜓', group: 'dragonfly' } } },
+    bugs261: {
+      rarity: { common: { name: '普通', wildWeight: 70 }, rare: { name: '稀有', wildWeight: 25 }, epic: { name: '珍稀', wildWeight: 5 } },
+      species: {
+        tw_rhino: { name: '台灣獨角仙', group: 'rhino', rarity: 'common' }, dung_a: { name: '糞金龜', group: 'dung', rarity: 'common' },
+        thai_rhino: { name: '泰國獨角仙', group: 'rhino', rarity: 'rare' }, hercules: { name: '長戟大兜蟲', group: 'rhino', rarity: 'epic' },
+        snow_firefly: { name: '雪螢', group: 'firefly', rarity: 'epic' }, df_a: { name: '薄翅蜻蜓', group: 'dragonfly', rarity: 'common' },
+        df_e: { name: '彩裳蜻蜓', group: 'dragonfly', rarity: 'epic' }, odd: { name: '沒寫稀有度', group: 'rhino' },
+      },
+    },
     // 機器人與耗材（結構同官方設定；數字與官方一致，方便對照）
     buildings: {
       robot_charger: { name: '機器人充電站', size: [1, 1], serves: 'feed' },

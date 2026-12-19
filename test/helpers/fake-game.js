@@ -499,7 +499,8 @@ function attachWorld(env, o = {}) {
   // 最外層：「全部隱藏」時所有點擊無效；動物離家要有點擊記號
   // 野外昆蟲（官方 g116 act → catchWild61 → catchAsk61）：收成／昆蟲工具點到停著昆蟲的格子，只抓蟲、不做那一格的事，並跳出「抓到昆蟲」視窗。
   // 和官方一樣：按「關閉」＝放生；視窗還開著又抓到下一隻時，前一隻就不見了（pendingPrompt 被蓋掉）。
-  const bugs = world.bugs = { wild: (o.wildBugs || []).map((w) => Object.assign({ mi: 0 }, w)), released: [], closedByX: 0 };
+  S.bug261 = { rel: [], book: {} };
+  const bugs = world.bugs = { wild: (o.wildBugs || []).map((w) => Object.assign({ mi: 0 }, w)), get released() { return S.bug261.rel.map((r) => r.sp); }, closedByX: 0 };
   function catchWild(W) {
     bugs.wild = bugs.wild.filter((w) => w !== W);
     const g = (CFG.bugs261.species[W.sp] || {}).group;
@@ -511,7 +512,12 @@ function attachWorld(env, o = {}) {
       else bx = T.bx;
     }
     for (const id of ['#cBox61', '#cNym267', '#cRel61']) doc._q1.delete('#modalBody ' + id);
-    world.pendingPrompt = () => { bugs.released.push(W.sp); };
+    for (const r of ['common', 'rare', 'epic']) doc._q1.delete('#modalBody .r61-' + r);
+    const rar = (CFG.bugs261.species[W.sp] || {}).rarity;
+    if (rar) doc.q1('#modalBody .r61-' + rar, new FakeEl(doc, 'span'));
+    S.bug261.book[W.sp] = { got: 1 }; // 抓到的當下就登記
+    const release = () => { if (!o.releaseBroken) S.bug261.rel.push({ sp: W.sp }); };
+    world.pendingPrompt = release;
     modal.hidden = false;
     modalTitle.textContent = '抓到昆蟲';
     const btn = new FakeEl(doc, 'button');
@@ -524,7 +530,7 @@ function attachWorld(env, o = {}) {
       btn.onclick = () => { if (btn.disabled || o.boxBroken) return; shut(); bx.list.push({ id: 'w' + bugs.wild.length, sp: W.sp, st: 'adult', p: 0, life: 0 }); };
     }
     const rel = doc.q1('#modalBody #cRel61', new FakeEl(doc, 'button'));
-    if (rel) rel.onclick = () => { shut(); bugs.released.push(W.sp); };
+    if (rel) rel.onclick = () => { shut(); release(); };
   }
   function act(x, y) {
     const k = x + ',' + y, T = M.tiles[k];
@@ -891,6 +897,8 @@ function attachWorld(env, o = {}) {
         if (B.hungry || !Object.values(M.tiles).some((T) => T && T.t === 'deco' && T.id === 'bird_house' && T.uid === B.house)) continue;
         hits.push({ x: 500 + 25 * (hits.length % 4), y: 140, r: 13, kind: 'bird2543', B });
       }
+      // 放生的昆蟲（官方 kind 'rel66'、半徑 14）：o.relBugs＝[{ near: 'rat'|'pred', dx, dy }]，擋在那隻旁邊
+      for (const b of world.relBugs || o.relBugs || []) { const q = hits.find((h) => h.kind === b.near); if (q) hits.push({ x: q.x + b.dx, y: q.y + b.dy, r: 14, kind: 'rel66' }); }
       for (const P of S.pets) if (denHere(P)) RT.petAg[P.id] = { sleep: asleep.has(P.id) }; // 目前這座島：睡眠狀態是新的
       for (const P of S.pets) if (denHere(P)) hits.push({ x: 300 + 25 * ((Number(P.id) || 0) % 5), y: 90, r: 14, kind: 'pet', P });
       return hits;
@@ -903,6 +911,8 @@ function attachWorld(env, o = {}) {
     if (['remove', 'store', 'move'].includes(tool)) return false; // 官方：這些工具不把點擊當成點動物
     const wx = sx - SCR.dx, wy = sy - SCR.dy;
     let best = null, bd = 1e9;
+    // 官方：放生的昆蟲先搶走點擊（開資訊面板），不管老鼠、天敵是不是更近
+    if (RT.critHit.some((h) => h.kind === 'rel66' && Math.hypot(wx - h.x, wy - h.y) < h.r)) { world.relPanels = (world.relPanels || 0) + 1; modal.hidden = false; modalTitle.textContent = '瓢蟲'; return true; }
     for (const h of RT.critHit) { const d = Math.hypot(wx - h.x, wy - h.y); if (d < h.r && d < bd) { bd = d; best = h; } }
     world.frame += 1;
     if (!best) return false; // 點空了：官方這時真的滑鼠點擊會接著 act(格子)；meteorTap 本身什麼都不做
