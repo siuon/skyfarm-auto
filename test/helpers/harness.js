@@ -89,6 +89,7 @@ function load(o = {}) {
       error: (...a) => logs.push(a.map(String).join(' ')),
     },
     URL,
+    MouseEvent: class { constructor(type, init) { Object.assign(this, { type }, init); } },
     addEventListener: (type, fn, capture) => {
       (listeners[type] = listeners[type] || []).push({ fn, capture });
     },

@@ -534,6 +534,36 @@ function attachWorld(env, o = {}) {
     const rel = doc.q1('#modalBody #cRel61', new FakeEl(doc, 'button'));
     if (rel) rel.onclick = () => { shut(); release(); };
   }
+  // 飼育箱面板（官方 openBox61 → renderBox61 → obLoop61）：玻璃箱是一張畫布，點擊算給最近的那隻；
+  // 位置是上一幀畫面記下來的（畫面還沒重畫之前點，什麼都不會發生）；點到遺體就做成標本，點到活的只是選牠。
+  function openBox(Mx, k, T) {
+    world.boxOpens = (world.boxOpens || 0) + 1;
+    RT.box61 = { M: Mx, k, pick: null };
+    modal.hidden = false;
+    modalTitle.textContent = '飼育箱';
+    const X = T.bx;
+    const render = () => {
+      const cv = new FakeEl(doc, 'canvas');
+      const at = win.performance.now();
+      cv.clientWidth = 600; cv.clientHeight = 300;
+      doc._q1.set('#modalBody #ob61', cv);
+      cv.onclick = (e) => {
+        if (modal.hidden || o.boxFrozen || win.performance.now() - at < 16) return;
+        const W = 600, H = 300, px = e.clientX - 1, py = e.clientY - 2;
+        const slots = X.list.map((m, i) => ({ m, x: W * (0.27 + 0.49 * (i + 0.5) / Math.max(2, X.list.length)), y: H * 0.56 }))
+          .concat(X.dead.map((d, i) => ({ d, x: W * (0.5 + i * 0.08), y: H * 0.62 })));
+        const best = slots.map((s) => [Math.hypot(s.x - px, s.y - py), s]).sort((a, b) => a[0] - b[0])[0];
+        if (!best || best[0] > 109) return;
+        if (best[1].d) {
+          X.dead.splice(X.dead.indexOf(best[1].d), 1);
+          S.bug261.spec[best[1].d.sp] = (S.bug261.spec[best[1].d.sp] || 0) + 1;
+        } else { X.pick = best[1].m.id; world.boxPicks = (world.boxPicks || 0) + 1; }
+        render();
+        if (world.afterBoxClick) world.afterBoxClick();
+      };
+    };
+    render();
+  }
   function act(x, y) {
     const k = x + ',' + y, T = M.tiles[k];
     world.acts.push({ k, cur: S.cur, tool: S.sel.tool, care: S.sel.care, none49: S.sel.none49, type: T && T.t, id: T && T.id });
@@ -558,6 +588,7 @@ function attachWorld(env, o = {}) {
       if (world.afterAct) world.afterAct(k);
       return;
     }
+    if (T && T.t === 'device' && T.id === 'bug_box' && T.bx && !['remove', 'store', 'move'].includes(S.sel.tool)) { if (!o.boxWontOpen) openBox(M, k, T); return; }
     actCore(x, y);
     if (world.afterAct) world.afterAct(k); // 測試用：每次點完呼叫（模擬「點的當中，遊戲狀態被別的東西改了」）
   }

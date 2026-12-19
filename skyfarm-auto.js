@@ -3,7 +3,7 @@
  *
  * 由 Tampermonkey 透過 @require 載入（設定見 skyfarm-auto.loader.user.js）。
  *
- * 功能（0.31.0）：
+ * 功能（0.32.0）：
  *   - Alt+Shift+S：跳出輸入框，輸入「這次要自動種植的作物」（中文名稱或代號皆可）
  *   - Alt+Shift+A：開啟／關閉自動功能（每次載入頁面一律預設 OFF，不會記住 ON）；
  *                  還沒設定作物就按開啟時，會先跳出輸入框，確認後才開始
@@ -102,7 +102,8 @@
  *          最高稀有度（珍稀）→ 按「放進飼育箱」（CONFIG.autoBoxBugs，預設開）；以下的（普通、稀有）→ 按「放生」（CONFIG.releaseLowBugs，預設開）；再把原本要點的那一格補點一次。
  *          珍稀的放不進去（沒有箱子、都滿了、螢火蟲的箱子不在河邊、蜻蜓）就停下來等你選，絕不替你放生；也絕不按這個視窗的「關閉」（那等於放生）。
  *          例外：二十八星瓢蟲（放生後會啃茄科作物）飼育箱放得下就放箱子，固定留最後 1 個空位給珍稀的（CONFIG.boxCropPests，預設開）。
- *          放生的昆蟲死掉後有一半機會在地上留下遺體：用收成工具撿起來做成標本（CONFIG.autoPickSpecimens，預設開）；飼育箱裡的遺體不處理。
+ *          放生的昆蟲死掉後有一半機會在地上留下遺體：用收成工具撿起來做成標本（CONFIG.autoPickSpecimens，預設開）；
+ *          飼育箱裡的遺體也撿：打開飼育箱面板、點箱子裡翻肚的那隻、關掉面板。
  *          腳本不會主動去找野外的昆蟲來抓。點老鼠、天敵時會避開島上放生的昆蟲（點到牠們遊戲會改開昆蟲面板）。
  *       遊戲 2.72 起小選單剛跳出來 350 毫秒內點不算：腳本點小選單按鈕前都先等過（popReady）。
  *       以下三項會用到你的資源，預設關閉，要用請改 CONFIG：
@@ -140,7 +141,7 @@
   'use strict';
 
   const NAME = 'SkyFarmAuto';
-  const VERSION = '0.31.0';
+  const VERSION = '0.32.0';
   const BADGE_ID = 'skyfarm-auto-badge';
   const PANEL_ID = 'skyfarm-auto-panel';
   const SETTINGS_PANEL_ID = 'skyfarm-auto-settings-panel';
@@ -216,7 +217,7 @@
     autoBoxBugs: true, // 抓到野外昆蟲（跳出「抓到昆蟲」視窗）時按「放進飼育箱」；放不進去就停下來等你選
     releaseLowBugs: true, // 抓到的昆蟲不是最高稀有度（珍稀）就直接放生，不放進飼育箱；關掉＝不分稀有度都放飼育箱
     boxCropPests: true, // 放生後會啃作物的（二十八星瓢蟲）例外：飼育箱放得下就放箱子，放不下才放生；固定留最後 1 個空位給珍稀的
-    autoPickSpecimens: true, // 放生的昆蟲死掉後有機會在地上留下遺體（24 小時後消失）：用「收成」工具撿起來做成標本（免費、不佔農產倉庫）
+    autoPickSpecimens: true, // 放生的昆蟲死掉後有機會在地上留下遺體（24 小時後消失）：用「收成」工具撿起來做成標本（免費、不佔農產倉庫）；飼育箱裡死掉的也一樣（不會消失，要打開箱子點牠）
     petFoodLowPerPet: 4, // 狗（貓）飼料的庫存低於「狗（貓）的隻數 × 這個數」，或有狗（貓）餓著，就補貨
     petFoodTargetPerPet: 10, // 補貨補到每隻這麼多份（一次買 10 份，一次最多買 5 次）
     minCoinsAfterBuyPetFood: 100, // 買飼料後至少要剩多少金幣
@@ -292,6 +293,8 @@
   let petFoodBlockedUntil = 0; // 補寵物飼料沒成功時，暫停到什麼時候再試
   let petFoodHint = ''; // 寫在狀態列的原因
   let dumpHint = ''; // 倒垃圾沒成功的原因
+  let boxDeadHint = ''; // 飼育箱裡的遺體沒撿成的原因
+  const boxDeadCd = new Map(); // 飼育箱（島:格子）→ 沒撿成時的退避 { fails, until }
   const dumpBlocked = new Map(); // 垃圾站（島:格子）→ 倒垃圾沒成功時，暫停到什麼時候再試
   let critterHint = ''; // 抓老鼠、替寵物梳毛沒成功時，寫在狀態列的原因
   let napHint = ''; // 髒了的貓狗在睡覺：寫在狀態列（醒了再梳毛／洗澡）
@@ -1381,6 +1384,84 @@
     return true; // 同一格連抓 6 隻（遊戲一座島最多 3 隻）：不會發生，當成點過了、由後面的檢查判斷有沒有成功
   }
 
+  // ───────────────────────── 飼育箱裡的遺體 → 標本 ─────────────────────────
+  //
+  // 箱子裡的成蟲壽命到了，有一半機會留下遺體（T.bx.dead，不佔空位、不會消失）。遊戲沒有撿的按鈕：要打開飼育箱面板，
+  // 點玻璃箱畫面（#ob61 畫布）上翻肚的那隻。第一具固定畫在畫面寬度的正中間、土面上（高度約 62%～63%），點擊算給最近的那隻。
+  // 點擊只送給畫布：點偏了頂多是選到旁邊的昆蟲，按不到「放生」「新增幼蟲」（要花錢）這些按鈕。
+  const BOX_TITLE = '飼育箱';
+  const BOX_DEAD_AT = { x: 0.5, y: 0.67 }; // 比土面低一點：活的昆蟲都在土面上方（隔離副本實測：土面～往下 10% 都點得中，往上 4% 就會點到活的）
+  const BOX_DEAD_RETRY_MS = 30000;
+  // 第 mi 座島上有遺體可以撿的飼育箱。畫面沒在更新時（分頁在背景）點不到，不排
+  function boxDeadJobs(g, mi) {
+    if (!CONFIG.autoPickSpecimens || tabHidden()) return [];
+    const out = [];
+    const tiles = (g.S.maps[mi] && g.S.maps[mi].tiles) || {};
+    for (const k in tiles) {
+      const T = tiles[k];
+      if (!T || T.t !== 'device' || T.id !== 'bug_box' || !T.bx || !Array.isArray(T.bx.dead) || !T.bx.dead.length) continue;
+      if ((boxDeadCd.get(mi + ':' + k) || { until: 0 }).until > Date.now()) continue;
+      out.push({ mi, k, T });
+    }
+    return out;
+  }
+  async function boxDeadFlow(g, job) {
+    const id = job.mi + ':' + job.k;
+    const M = g.S.maps[job.mi];
+    const left = () => ((job.T.bx && job.T.bx.dead) || []).length;
+    // 開著的確實是我們打開的那一箱（玩家中途關掉、換開別的就停手）
+    const mine = () => isModalOpen() && modalTitle() === BOX_TITLE && !!g.RT && !!g.RT.box61 && g.RT.box61.M === M && g.RT.box61.k === job.k;
+    const n0 = left();
+    let ground = 0; // 順便撿起的、剛好躺在箱子那一格地上的遺體
+    let why = '';
+    try {
+      const [x, y] = job.k.split(',').map(Number);
+      // 箱子那一格的地上剛好也有遺體時，第一下只會撿地上的、不開箱子：撿完再點一次
+      for (let i = 0; i < 2; i++) {
+        const lying = deadBugsAt(g, job.mi, x, y);
+        if (!tapMap(g, x, y)) {
+          why = '抓到昆蟲的視窗還開著';
+          return;
+        }
+        const picked = lying - deadBugsAt(g, job.mi, x, y);
+        if (picked <= 0) break;
+        ground += picked;
+      }
+      await settlePopup(g, job.k, null); // 箱子那格有沿邊柵欄時，遊戲會先問要動哪一個
+      if (!(await waitFor(() => mine() && document.querySelector('#modalBody #ob61'), 1500))) {
+        why = '打不開飼育箱';
+        return;
+      }
+      // 畫面要先畫出遺體才點得到，所以點之前先等一下；撿到一具，剩下的會往中間補位
+      for (let miss = 0; left() > 0 && miss < 10; ) {
+        await sleep(150);
+        const cv = mine() ? document.querySelector('#modalBody #ob61') : null;
+        if (!cv) break;
+        const r = cv.getBoundingClientRect();
+        const n = left();
+        cv.dispatchEvent(new MouseEvent('click', { clientX: r.left + r.width * BOX_DEAD_AT.x, clientY: r.top + r.height * BOX_DEAD_AT.y }));
+        miss = left() < n ? 0 : miss + 1;
+      }
+      if (left() > 0) why = '點了飼育箱裡的遺體但沒撿起來';
+    } finally {
+      const got = n0 - left() + ground;
+      if (got > 0) {
+        stats.specimen += got;
+        lastActionAt = Date.now();
+        log('撿了飼育箱的 ' + got + ' 具昆蟲遺體，做成標本');
+      }
+      const close = $('modalClose');
+      if (mine() && close) close.click();
+      if (why) {
+        const fails = (boxDeadCd.get(id) || { fails: 0 }).fails + 1;
+        boxDeadCd.set(id, { fails, until: Date.now() + Math.min(600000, BOX_DEAD_RETRY_MS * Math.pow(2, fails - 1)) });
+      } else {
+        boxDeadCd.delete(id);
+      }
+      boxDeadHint = why;
+    }
+  }
+
   // ───────────────────────── 寵物飼料（貓、狗）─────────────────────────
   //
   // 貓、狗沒有「點牠餵食」這回事：時間到了（狗每 6 小時、貓每 8 小時，貪吃的貓 6 小時，幼犬幼貓加倍快），
@@ -2259,6 +2340,7 @@
     if (partsHint) hints.push('機器人耗材：' + partsHint);
     if (petFoodHint && !dry) hints.push('寵物飼料：' + petFoodHint);
     if (dumpHint && !dry) hints.push('倒垃圾：' + dumpHint);
+    if (boxDeadHint && !dry) hints.push('飼育箱：' + boxDeadHint);
     if (critterHint && !dry) hints.push('老鼠／寵物／天敵：' + critterHint);
     if (napHint && !dry) hints.push(napHint);
 
@@ -2622,6 +2704,7 @@
     }
     if (!work && critterWork(g, mi)) work = true;
     if (!work && dumpJobs(g, mi).length) work = true; // 垃圾車停在那座島、有垃圾要倒：切過去倒
+    if (!work && boxDeadJobs(g, mi).length) work = true; // 那座島的飼育箱裡有遺體要撿
     if (!work && !(petFoodBlockedUntil > Date.now()) && petFoodJobs(g).length) {
       const spot = shopSpot(g);
       if (spot && spot.mi === mi) work = true; // 浮島雜貨店在這座島、有飼料要補：切過去買
@@ -2873,6 +2956,19 @@
       dumpHint = '';
     }
 
+    // 這座島的飼育箱裡有昆蟲遺體：打開箱子撿起來做成標本（免費）
+    const bj = boxDeadJobs(g, g.S.cur)[0];
+    if (bj) {
+      if (!ensureToolIs(g, 'hand')) {
+        setStatus('切換工具中（撿飼育箱裡的遺體）…');
+        return;
+      }
+      setStatus('撿飼育箱裡的昆蟲遺體中…');
+      await boxDeadFlow(g, bj);
+      return;
+    }
+    if (!CONFIG.autoPickSpecimens) boxDeadHint = '';
+
     const r = (await doFields(g, g.S.cur)) || { work: false };
     if (multi && islandAfter(g, r, plans)) return;
   }
@@ -2913,6 +3009,8 @@
       predHopped.clear();
       napUntil.clear();
       dumpBlocked.clear();
+      boxDeadCd.clear();
+      boxDeadHint = '';
       dumpHint = '';
       critterHint = '';
       napHint = '';
@@ -3591,7 +3689,7 @@
       bool('autoBoxBugs', '抓到昆蟲放進飼育箱', '收成時點到停在那一格的野外昆蟲（或你自己點到），遊戲會跳出「抓到昆蟲」視窗：自動按「放進飼育箱」再繼續。沒有箱子、箱子滿了、螢火蟲的箱子不在河邊、或抓到蜻蜓時放不進去，會停下來等你選。箱子裡有昆蟲後每天會吃 1 個昆蟲果凍。'),
       bool('releaseLowBugs', '珍稀以下的昆蟲直接放生', '抓到普通、稀有的昆蟲就自動放生，只有最高稀有度（珍稀）才放進飼育箱。抓到的當下就記進圖鑑了，放生不會少。關掉的話不分稀有度都放飼育箱。'),
       bool('boxCropPests', '二十八星瓢蟲放飼育箱', '二十八星瓢蟲放生後會啃附近的茄科作物（收成變 8 折），所以飼育箱放得下就放箱子。固定留最後 1 個空位給珍稀的，放不下時才放生。關掉的話和其他普通的昆蟲一樣直接放生。'),
-      bool('autoPickSpecimens', '自動撿昆蟲遺體做成標本', '放生的昆蟲壽命到了，有一半機會在地上留下遺體，24 小時後消失。自動撿起來做成標本，不花錢、不佔農產倉庫。落在建物、機器、鐵軌、柵欄門上的不撿；飼育箱裡的遺體不會消失，要你自己打開箱子撿。'),
+      bool('autoPickSpecimens', '自動撿昆蟲遺體做成標本', '放生的昆蟲壽命到了，有一半機會在地上留下遺體，24 小時後消失。自動撿起來做成標本，不花錢、不佔農產倉庫。落在建物、機器、鐵軌、柵欄門上的不撿。飼育箱裡死掉的也會撿：畫面會打開飼育箱一下，撿完就關掉。'),
       num('petFoodLowPerPet', '補貨低水位（每隻／每箱幾份）', '狗、貓、鳥的飼料庫存低於「隻數 × 這個數」、昆蟲果凍低於「飼育箱數 × 這個數」，或有餓著的就補貨。不能大於補貨目標。', 1, 100, '份'),
       num('petFoodTargetPerPet', '補貨目標（每隻／每箱幾份）', '補貨補到每隻（每箱）這麼多份（一次買 10 份、一次最多買 5 次）。不能小於低水位。', 1, 100, '份'),
       num('minCoinsAfterBuyPetFood', '買寵物飼料後至少保留金幣', '買完金幣要還有這麼多才買。', 0, 10000000, '金幣'),

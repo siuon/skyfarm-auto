@@ -32,6 +32,7 @@ module.exports = {
     { prefix: '#modalBody [data-vs270]', game: ['<button class="btn" data-vs270>'] }, // 裝飾倉庫最上面的「進去逛逛」（浮島雜貨店）
     { prefix: '#modalBody #cBox61', game: ['id="cBox61"', "el.querySelector('#cBox61')"] }, // 「抓到昆蟲」視窗的「放進飼育箱」
     { prefix: '#modalBody #cRel61', game: ['id="cRel61"', "el.querySelector('#cRel61').onclick = () => { pendingPrompt = null; closeModal(); release(); afterAction(); }"] }, // 同一個視窗的「放生」
+    { prefix: '#modalBody #ob61', game: ['<canvas id="ob61"></canvas>', "obLoop61(el.querySelector('#ob61'), T, X);"] }, // 飼育箱面板的玻璃箱畫布
     { prefix: '#modalBody .cat61 h3', game: ['<div class="cat61"><img src="${IMGSRC[\'ui_pg_bug_\' + sp] || \'\'}" alt=""><div><h3>${escapeHTML(D.name || \'\')}</h3>'] }, // 同一個視窗的昆蟲名字
     { prefix: '#modalBody .r61-', game: ['<span class="pill r61-${D.rarity}">'] }, // 同一個視窗的稀有度標籤
     { prefix: '#modalTabs button[data-k="produce"]', game: ['id="modalTabs"', 'data-k='] },
@@ -292,6 +293,21 @@ module.exports = {
         "const first = register61(W.sp, 'got')", // 跳視窗之前就記進圖鑑：放生不會少
         's.rel.push(R);',
         "$('modalClose').onclick = () => { closeModal(); if (pendingPrompt){ const cb = pendingPrompt; pendingPrompt = null; cb('cancel'); } };",
+      ],
+    },
+    {
+      name: '飼育箱裡的遺體：T.bx.dead；點畫布 #ob61 上最近的那隻，第一具畫在寬度 50%、土面（ground 約 .63）上，活的在土面上方；點到活的只是選牠',
+      game: [
+        "const T0 = M.tiles[k]; if (!isBox61(T0)) return; RT.box61 = { M, k, pick: null };",
+        "openModal('飼育箱', null,",
+        "if (tool !== 'remove' && tool !== 'store' && tool !== 'move'){ openBox61(M, k); return; } }",
+        "const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; let best = null, bd = 1e9;",
+        "const x = W * (.5 + i * .08), y = gy + 10 * K;",
+        "slots.push({ id: 'dead:' + i, x, y: y - 10 * K });",
+        "const gy = H * (A.ground || .63), x0 = W * .27, x1 = W * .76, K = W / 330, slots = []",
+        "X.dead.splice(X.dead.indexOf(d), 1); addSpec61(d.sp);",
+        "X.pick = best.id; if (el && bx) renderBox61(el, bx.M, bx.k); };",
+        "X.dead.push({ sp, t });",
       ],
     },
     {

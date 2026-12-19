@@ -291,6 +291,99 @@ test('別座島有遺體：全島輪流時會切過去撿；只做這座時不�
   assert.deepEqual(handTaps(cur), []);
 });
 
+// ───── 飼育箱裡的遺體（使用者 2026-12-20：「要，一起撿」）─────
+
+const boxWith = (nDead, n = 3) => { const b = box(n); b.bx.dead = Array.from({ length: nDead }, (_, i) => ({ sp: i ? LOW : BUG, t: 0 })); return b; };
+const deadIn = (ctx, k = '5,5', mi = 0) => ctx.world.S.maps[mi].tiles[k].bx.dead.length;
+
+test('飼育箱裡 3 具遺體：開一次箱子全撿完、關掉面板，活的昆蟲一隻都沒少', async () => {
+  const ctx = farm({ tiles: { '5,5': boxWith(3, 6) } });
+  await run(ctx, 4);
+  assert.equal(deadIn(ctx), 0);
+  assert.deepEqual({ ...ctx.world.S.bug261.spec }, { [BUG]: 1, [LOW]: 2 });
+  assert.equal(ctx.t.stats.specimen, 3);
+  assert.equal(ctx.world.boxOpens, 1);
+  assert.equal(ctx.world.boxPicks || 0, 0, '沒有點到活的');
+  assert.equal(list(ctx).length, 6);
+  assert.equal(ctx.world.modal.hidden, true);
+});
+
+test('箱子那一格的地上也躺著遺體：先撿地上的，再打開箱子撿裡面的', async () => {
+  const ctx = farm({ tiles: { '5,5': boxWith(2) }, deadBugs: [dead(5, 5)] });
+  await run(ctx, 3);
+  assert.equal(deadIn(ctx), 0);
+  assert.equal(ctx.world.S.bug261.dead.length, 0);
+  assert.equal(ctx.t.stats.specimen, 3);
+  assert.equal(ctx.world.boxOpens, 1);
+  assert.doesNotMatch(ctx.t.status, /打不開/);
+});
+
+test('飼育箱沒有遺體、開關關掉、分頁在背景：不去開箱子', async () => {
+  for (const [n, flags, hidden] of [[0, {}, false], [2, { autoPickSpecimens: false }, false], [2, {}, true]]) {
+    const ctx = farm({ tiles: { '5,5': boxWith(n) } }, { flags });
+    ctx.doc.hidden = hidden;
+    await run(ctx, 4);
+    assert.equal(ctx.world.boxOpens || 0, 0);
+  }
+});
+
+test('點不到（畫面沒反應）：關掉面板、寫出原因、退避，不會一直開箱子', async () => {
+  const ctx = farm({ tiles: { '5,5': boxWith(1) }, boxFrozen: true });
+  await run(ctx, 30);
+  assert.equal(ctx.world.modal.hidden, true);
+  assert.equal(ctx.t.stats.specimen, 0);
+  assert.equal(ctx.world.boxOpens, 1);
+  assert.match(ctx.t.status, /飼育箱：點了飼育箱裡的遺體但沒撿起來/);
+  await ctx.clock.advance(31000);
+  await run(ctx, 3);
+  assert.equal(ctx.world.boxOpens, 2);
+  await ctx.clock.advance(31000);
+  await run(ctx, 3);
+  assert.equal(ctx.world.boxOpens, 2, '第二次失敗之後要等更久');
+});
+
+test('打不開箱子：退避並寫出原因', async () => {
+  const ctx = farm({ tiles: { '5,5': boxWith(1) }, boxWontOpen: true });
+  await run(ctx, 6);
+  assert.match(ctx.t.status, /打不開飼育箱/);
+  assert.equal(ctx.world.acts.filter((a) => a.k === '5,5').length, 1);
+});
+
+test('撿到一半玩家關掉、改開別的視窗：馬上停手，不關玩家的視窗', async () => {
+  const ctx = farm({ tiles: { '5,5': boxWith(3) } });
+  ctx.world.afterBoxClick = () => { ctx.world.modalTitle.textContent = '倉庫'; };
+  await run(ctx, 3);
+  assert.equal(deadIn(ctx), 2);
+  assert.equal(ctx.t.stats.specimen, 1);
+  assert.equal(ctx.world.modal.hidden, false);
+  assert.equal(ctx.world.modalTitle.textContent, '倉庫');
+});
+
+test('撿到一半玩家改開另一個飼育箱：那一箱不碰、也不關', async () => {
+  const ctx = farm({ tiles: { '5,5': boxWith(3), '6,6': boxWith(0) } });
+  ctx.world.afterBoxClick = () => { ctx.world.RT.box61 = { M: ctx.world.S.maps[0], k: '6,6' }; };
+  await run(ctx, 3);
+  assert.equal(deadIn(ctx), 2);
+  assert.equal(ctx.world.modal.hidden, false);
+});
+
+test('別座島的飼育箱有遺體：全島輪流時切過去撿；只做這座時不動', async () => {
+  const mk = (islandMode) => farm({ tiles: {}, maps: [{ tiles: { '4,4': boxWith(2) } }] }, { flags: { islandMode } });
+  const all = mk('all');
+  await run(all, 20);
+  assert.equal(deadIn(all, '4,4', 1), 0);
+  const cur = mk('current');
+  await run(cur, 20);
+  assert.equal(deadIn(cur, '4,4', 1), 2);
+});
+
+test('拿著別的工具：先切到收成工具才點箱子', async () => {
+  const ctx = farm({ tiles: { '5,5': boxWith(1) }, sel: { tool: 'remove' } });
+  await run(ctx, 4);
+  assert.deepEqual(ctx.world.acts.filter((a) => a.k === '5,5').map((a) => a.tool), ['hand']);
+  assert.equal(deadIn(ctx), 0);
+});
+
 const rats = (relBugs) => farm({ tiles: { '2,2': { t: 'building', id: 'trash_station', rats: 1, g: 0, r: 0, s: 0 } }, relBugs });
 const fox = (relBugs) => farm({
   tiles: { '2,2': { t: 'animal', id: 'egg_hen', stage: 9, stack: 0, timer: 99999, cycles: 5 } }, relBugs,

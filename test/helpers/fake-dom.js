@@ -95,7 +95,13 @@ class FakeEl {
   }
   select() {}
   getBoundingClientRect() {
-    return { x: 1, y: 2, width: this.clientWidth, height: this.clientHeight };
+    return { x: 1, y: 2, left: 1, top: 2, width: this.clientWidth, height: this.clientHeight };
+  }
+  dispatchEvent(e) {
+    this.clicks += e.type === 'click' ? 1 : 0;
+    for (const fn of this.listeners[e.type] || []) fn(e);
+    if (e.type === 'click' && this.onclick) this.onclick(e);
+    return true;
   }
   // 登記用
   q1(sel, el) {
