@@ -186,9 +186,13 @@ test('targetStock / isSellTarget：只認設定的作物與它的有機版', () 
   assert.equal(e.t.isSellTarget('org_wheat_x'), false);
 });
 
-test('storageInfo：解析「倉庫 54/1,000」、剩餘空位、已滿旗標', () => {
+test('storageInfo：解析「倉庫 54/1,000」（舊）與提示裡的「倉庫 54 / 1,000」（2.72.10 起）、剩餘空位、已滿旗標', () => {
+  const e2 = env();
+  attachWorld(e2, { inv: { wheat: 30 }, cap: 1000 });
+  assert.equal(e2.doc.getElementById('storageText').textContent, '3%', '新版畫面只有百分比');
+  assert.deepEqual({ ...e2.t.storageInfo(e2.t.game()) }, { used: 30, cap: 1000, free: 970, fullFlag: false });
   const e = env();
-  const world = attachWorld(e, { inv: { wheat: 30 }, cap: 1000 });
+  const world = attachWorld(e, { inv: { wheat: 30 }, cap: 1000, storageFormat: 'old' });
   const g = e.t.game();
   assert.deepEqual({ ...e.t.storageInfo(g) }, { used: 30, cap: 1000, free: 970, fullFlag: false });
   world.storageBtn.classList.add('full');

@@ -101,8 +101,7 @@ test('肉用動物：排好之後、點下去之前牠不是長大的肉用動�
 });
 
 test('倉庫容量讀不到、又標示「滿了」：其他作物也不收（不能讓遊戲跳「倉庫滿了」）', async () => {
-  const ctx = boot({ tiles: { '0,0': soil({ crop: ripe('tomato', cfg) }) } });
-  Object.defineProperty(ctx.doc.byId.get('storageText'), 'textContent', { get: () => '', configurable: true });
+  const ctx = boot({ tiles: { '0,0': soil({ crop: ripe('tomato', cfg) }) }, storageFormat: 'none' });
   ctx.world.storageBtn.classList.add('full');
   await run(ctx, 10); // 先試賣（沒東西可賣）、再切工具選種子，才輪得到收成
   assert.equal(ctx.world.acts.filter((a) => a.k === '0,0').length, 0);

@@ -83,8 +83,14 @@ function attachWorld(env, o = {}) {
 
   // ───── 登記遊戲畫面元素 ─────
   const storageText = doc.register('storageText', new FakeEl(doc, 'span'));
-  Object.defineProperty(storageText, 'textContent', { get: () => '倉庫 ' + used() + '/' + cap, set() {}, configurable: true });
   const storageBtn = doc.register('storageBtn', new FakeEl(doc, 'button'));
+  // 2.72.10 起：畫面只寫「98%」，完整數字在倉庫方塊的 data-tip210。storageFormat：'old'＝2.72.9 以前「倉庫 54/1,000」；'none'＝兩邊都讀不到
+  const fmtN = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const fmtMode = o.storageFormat || 'new';
+  Object.defineProperty(storageText, 'textContent', {
+    get: () => (fmtMode === 'old' ? '倉庫 ' + fmtN(used()) + '/' + fmtN(cap) : Math.floor(Math.min(100, (used() / cap) * 100)) + '%'), set() {}, configurable: true,
+  });
+  if (fmtMode === 'new') Object.defineProperty(storageBtn.dataset, 'tip210', { get: () => '倉庫 ' + fmtN(used()) + ' / ' + fmtN(cap), set() {}, enumerable: true, configurable: true });
   const modal = doc.register('modal', new FakeEl(doc, 'div'));
   modal.hidden = true;
   const modalTitle = doc.register('modalTitle', new FakeEl(doc, 'h2'));

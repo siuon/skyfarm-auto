@@ -299,10 +299,9 @@ test('預設值釘住（使用者 2026-11-17 要求：貓狗餓了自動餵）',
 // ───── 顧問審查提出的缺口：沒跳確認視窗不等於買成功 ─────
 
 test('遊戲拒絕了這次購買（它算的空位不夠 10 格，只跳提示）而腳本讀不到倉庫容量：不算買成功，不會每個週期重開倉庫', async () => {
-  const ctx = farm({ pets: [dog()], cap: 20, inv: { corn: 15 } }, { flags: { autoSell: false } });
-  ctx.world.CFG.items.corn = ctx.world.CFG.items.corn || { name: '玉米', category: 'crop', sellPrice: 105 };
   // 腳本讀不到容量（free === null）：略過自己的「空位夠不夠」檢查，由遊戲自己拒絕
-  Object.defineProperty(ctx.doc.byId.get('storageText'), 'textContent', { get: () => '', configurable: true });
+  const ctx = farm({ pets: [dog()], cap: 20, inv: { corn: 15 }, storageFormat: 'none' }, { flags: { autoSell: false } });
+  ctx.world.CFG.items.corn = ctx.world.CFG.items.corn || { name: '玉米', category: 'crop', sellPrice: 105 };
   await run(ctx, 14, 1000); // 14 秒，在 60 秒的暫停期間內
   assert.deepEqual(ctx.world.shopBuys, [], '遊戲拒絕，什麼都沒買到');
   assert.equal(ctx.t.stats.petFood, 0, '沒買成就不算');

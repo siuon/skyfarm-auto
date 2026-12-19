@@ -3,7 +3,7 @@
  *
  * 由 Tampermonkey 透過 @require 載入（設定見 skyfarm-auto.loader.user.js）。
  *
- * 功能（0.28.0）：
+ * 功能（0.28.1）：
  *   - Alt+Shift+S：跳出輸入框，輸入「這次要自動種植的作物」（中文名稱或代號皆可）
  *   - Alt+Shift+A：開啟／關閉自動功能（每次載入頁面一律預設 OFF，不會記住 ON）；
  *                  還沒設定作物就按開啟時，會先跳出輸入框，確認後才開始
@@ -134,7 +134,7 @@
   'use strict';
 
   const NAME = 'SkyFarmAuto';
-  const VERSION = '0.28.0';
+  const VERSION = '0.28.1';
   const BADGE_ID = 'skyfarm-auto-badge';
   const PANEL_ID = 'skyfarm-auto-panel';
   const SETTINGS_PANEL_ID = 'skyfarm-auto-settings-panel';
@@ -320,9 +320,11 @@
   function storageInfo(g) {
     const used = Object.values(g.S.inv || {}).reduce((a, b) => a + b, 0);
     const el = $('storageText');
-    const m = /(\d[\d,]*)\s*\/\s*(\d[\d,]*)/.exec((el && el.textContent) || '');
-    const cap = m ? Number(m[2].replace(/,/g, '')) : null;
     const btn = $('storageBtn');
+    // 上限從畫面讀「已用/上限」。遊戲 2.72.10 起畫面只顯示「98%」，完整數字「倉庫 3,406 / 3,450」在倉庫方塊的滑鼠提示（data-tip210）
+    const re = /(\d[\d,]*)\s*\/\s*(\d[\d,]*)/;
+    const m = re.exec((el && el.textContent) || '') || re.exec((btn && btn.dataset && btn.dataset.tip210) || '');
+    const cap = m ? Number(m[2].replace(/,/g, '')) : null;
     return {
       used,
       cap,
@@ -1995,6 +1997,7 @@
     }
 
     const hints = [];
+    if (info.cap === null) hints.push('讀不到倉庫上限（遊戲改版了？），要等倉庫全滿才會賣出');
     if (CONFIG.autoWater && !canWater) hints.push('雨水不足，暫停澆水');
     if (others > 0) hints.push('略過其他作物 ' + others + ' 格');
     // 施有機肥：肥料有限（倉庫有幾個就最多施幾格），單次收成價值高的先施；一格一個，不夠就留到有肥料再說

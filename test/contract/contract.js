@@ -101,6 +101,15 @@ module.exports = {
       ],
     },
     {
+      name: '倉庫的「已用／上限」：遊戲寫「倉庫 54/1,000」，2.72.10 起畫面攔下來只顯示百分比、完整數字放在 #storageBtn 的 data-tip210（腳本讀上限靠這個）',
+      game: [
+        "$('storageText').textContent = `倉庫 ${fmtN(invUsed())}/${fmtN(invCap())}`; $('storageBtn').classList.toggle('full', invFree() === 0);",
+        "if (e.dataset.tip210 !== t) e.dataset.tip210 = t;",
+        "const STB210 = $('storageBtn'), STT210 = $('storageText');",
+        "const t = `${tx210('storage', '倉庫')} ${fmtN(u)} / ${fmtN(c)}`; tip210(STB210, t);",
+      ],
+    },
+    {
       name: '島間運輸：主島以外的島收成先放那座島的轉運貨架，沒設好或放不下就不讓收（shWhy269(島, 份數)，null＝可以）；糞便、雜草照舊進農產倉庫',
       game: [
         "window.__farm269 = { TP269, shs269, shOf269, shCap269, shUsed269, shFree269, shPlaced269, portals269, ptTo269, paired269, missing269, ready269,",

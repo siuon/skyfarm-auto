@@ -105,8 +105,7 @@ test('autoSell 關掉：不管倉庫多滿都不開倉庫', async () => {
 });
 
 test('讀不到倉庫容量時改看「已滿」旗標', async () => {
-  const ctx = boot({ cap: 1000, inv: { wheat: 3 } });
-  Object.defineProperty(ctx.doc.getElementById('storageText'), 'textContent', { get: () => '倉庫', configurable: true });
+  const ctx = boot({ cap: 1000, inv: { wheat: 3 }, storageFormat: 'none' });
   await step(ctx);
   assert.equal(ctx.world.storageUI.opens, 0, '沒有旗標、沒有數字 → 不賣');
   ctx.world.storageBtn.classList.add('full');

@@ -64,6 +64,8 @@ const MUTATIONS = [
   ['貨架滿了還是去賣主島的作物（地上的東西）', 'if (blockedBag || (blockedPick && !shelf)) {', 'if (blockedBag || blockedPick) {'],
   ['貨架放不下還是去賣主島的作物（作物）', 'if (CONFIG.autoSell && !shelf) wantSell = true;', 'if (CONFIG.autoSell) wantSell = true;'],
   ['糞便、雜草改看轉運貨架的空位', 'const bagRoom = () => (shelf ? mainFree - bagUsed : room);', 'const bagRoom = () => room;'],
+  ['倉庫上限不再讀新版的完整數字提示', " || re.exec((btn && btn.dataset && btn.dataset.tip210) || '')", ''],
+  ['讀不到倉庫上限時不再提醒', 'if (info.cap === null) hints.push(', 'if (false) hints.push('],
   ['魚池不再收成', 'pools.push([k, \'pool\', pk]);\n            room -= ps.harvestQty;', 'room -= ps.harvestQty;'],
   ['擴地模式時不再暫停（點擊會被遊戲吞掉）', 'if (isExpandMode()) {', 'if (false) {'],
   ["快速鍵：可以不含 Alt","if (!v.alt) return bad('要同時按住 Alt（單獨的字母或 Ctrl 組合會干擾打字與瀏覽器）');",""],
