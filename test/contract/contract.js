@@ -32,6 +32,7 @@ module.exports = {
     { prefix: '#modalBody [data-vs270]', game: ['<button class="btn" data-vs270>'] }, // 裝飾倉庫最上面的「進去逛逛」（浮島雜貨店）
     { prefix: '#modalBody #cBox61', game: ['id="cBox61"', "el.querySelector('#cBox61')"] }, // 「抓到昆蟲」視窗的「放進飼育箱」
     { prefix: '#modalBody #cRel61', game: ['id="cRel61"', "el.querySelector('#cRel61').onclick = () => { pendingPrompt = null; closeModal(); release(); afterAction(); }"] }, // 同一個視窗的「放生」
+    { prefix: '#modalBody .cat61 h3', game: ['<div class="cat61"><img src="${IMGSRC[\'ui_pg_bug_\' + sp] || \'\'}" alt=""><div><h3>${escapeHTML(D.name || \'\')}</h3>'] }, // 同一個視窗的昆蟲名字
     { prefix: '#modalBody .r61-', game: ['<span class="pill r61-${D.rarity}">'] }, // 同一個視窗的稀有度標籤
     { prefix: '#modalTabs button[data-k="produce"]', game: ['id="modalTabs"', 'data-k='] },
     { prefix: '#modalBody tr[data-bs259] input.cb259', game: ['id="modalBody"', 'data-bs259', 'cb259'] },
@@ -291,6 +292,17 @@ module.exports = {
         "const first = register61(W.sp, 'got')", // 跳視窗之前就記進圖鑑：放生不會少
         's.rel.push(R);',
         "$('modalClose').onclick = () => { closeModal(); if (pendingPrompt){ const cb = pendingPrompt; pendingPrompt = null; cb('cancel'); } };",
+      ],
+    },
+    {
+      name: '地上的昆蟲遺體：S.bug261.dead {sp, mi, x, y, t}，收成工具點那一格就先撿（同一格全部），做成標本存在 bug261.spec，不進農產倉庫',
+      game: [
+        "s.dead.push({ sp: R.sp, mi: R.mi, x: R.x, y: R.y, t: R.die });",
+        "if (tool === 'hand' && s.dead.some(d => d.mi === S.cur && d.x === x && d.y === y)){ collectDead61(S.cur, x, y, cx, cy); return; } }",
+        "s.dead = s.dead.filter(d => !here.includes(d)); for (const d of here) addSpec61(d.sp);",
+        "s.spec[sp] = (s.spec[sp] || 0) + n;",
+        "const deadHere = s.dead.some(d => d.mi === S.cur && d.x === x && d.y === y)", // 有遺體的空地不會改開昆蟲面板
+        "const GATES2726 = Object.keys(CFG.decos).filter(id => CFG.decos[id].fenceGate);", // 柵欄門先跳小選單，不撿
       ],
     },
     {

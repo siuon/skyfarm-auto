@@ -105,6 +105,8 @@ test('預設開啟', () => {
   const C = boot({}, { enable: false }).t.CONFIG;
   assert.equal(C.autoBoxBugs, true);
   assert.equal(C.releaseLowBugs, true);
+  assert.equal(C.boxCropPests, true);
+  assert.equal(C.autoPickSpecimens, true);
 });
 
 // ───── 最高稀有度以下的放生（使用者 2026-12-19：「最高等級以下的都放生，最高等級放到飼育箱」）─────
@@ -153,6 +155,140 @@ test('按了放生但遊戲沒有記錄到：不算放生', async () => {
   ctx.world.act(1, 1);
   assert.equal(ctx.t.settleCatch(ctx.t.game()), 'stuck');
   assert.equal(ctx.t.stats.bugFree, 0);
+});
+
+// ───── 二十八星瓢蟲：放生會啃作物，改放飼育箱（使用者 2026-12-20）─────
+
+const PEST = 'twentyeight';
+const catchOne = async (tiles, flags, sp = PEST, maps) => {
+  const ctx = farm({ tiles: Object.assign({ '1,1': weed() }, tiles), wildBugs: [{ k: '1,1', sp }], maps }, { flags: Object.assign({ islandMode: 'current' }, flags) });
+  await run(ctx, 3);
+  assert.equal(ctx.world.modal.hidden, true);
+  assert.equal(ctx.t.stats.clean, 1);
+  return ctx;
+};
+
+test('二十八星瓢蟲：箱子還有 2 個空位就放箱子，不放生', async () => {
+  const ctx = await catchOne({ '5,5': box(4) });
+  assert.equal(list(ctx).length, 5);
+  assert.equal(list(ctx)[4], PEST);
+  nothingLost(ctx);
+});
+
+test('二十八星瓢蟲：只剩最後 1 個空位留給珍稀的，放生；所有島的箱子一起算', async () => {
+  const one = await catchOne({ '5,5': box(5) });
+  assert.deepEqual(one.world.bugs.released, [PEST]);
+  assert.equal(list(one).length, 5);
+  const two = await catchOne({ '5,5': box(5) }, {}, PEST, [{ tiles: { '4,4': box(5) } }]);
+  assert.deepEqual(two.world.bugs.released, []);
+});
+
+test('二十八星瓢蟲：沒有箱子、關掉開關、關掉放飼育箱：照樣放生，不停下來', async () => {
+  for (const [tiles, flags] of [[{}, {}], [{ '5,5': box() }, { boxCropPests: false }], [{ '5,5': box() }, { autoBoxBugs: false }]]) {
+    const ctx = await catchOne(tiles, flags);
+    assert.deepEqual(ctx.world.bugs.released, [PEST]);
+  }
+});
+
+test('二十八星瓢蟲：有空位、但「放進飼育箱」是灰的：放生，不停下來', async () => {
+  const ctx = farm({ tiles: { '5,5': box() }, wildBugs: [{ k: '1,1', sp: PEST }] });
+  ctx.world.S.sel.tool = 'hand';
+  ctx.world.act(1, 1);
+  ctx.doc.querySelector('#modalBody #cBox61').disabled = true;
+  assert.equal(ctx.t.settleCatch(ctx.t.game()), 'released');
+});
+
+test('同樣是瓢蟲，不會啃作物的照樣放生', async () => {
+  const ctx = await catchOne({ '5,5': box() }, {}, 'sevenspot');
+  assert.deepEqual(ctx.world.bugs.released, ['sevenspot']);
+});
+
+// ───── 地上的遺體撿起來做成標本（使用者 2026-12-20）─────
+
+const dead = (x, y, sp = LOW, extra = {}) => Object.assign({ x, y, sp }, extra);
+const handTaps = (ctx) => ctx.world.acts.filter((a) => a.tool === 'hand').map((a) => a.k);
+
+test('空地、雜草、裝飾上的遺體都撿，同一格兩隻一次撿完；雜草照樣拔掉，裝飾還在', async () => {
+  const ctx = farm({ tiles: { '1,1': weed(), '2,2': { t: 'deco', id: 'path' } }, deadBugs: [dead(0, 0), dead(1, 1), dead(2, 2, BUG), dead(2, 2)] });
+  await run(ctx, 4);
+  assert.deepEqual({ ...ctx.world.S.bug261.spec }, { [LOW]: 3, [BUG]: 1 });
+  assert.equal(ctx.world.S.bug261.dead.length, 0);
+  assert.equal(ctx.t.stats.specimen, 4);
+  assert.equal(ctx.t.stats.clean, 1);
+  assert.equal(ctx.world.S.maps[0].tiles['1,1'], undefined);
+  assert.equal(ctx.world.S.maps[0].tiles['2,2'].id, 'path');
+  assert.equal(handTaps(ctx).filter((k) => k === '2,2').length, 1);
+});
+
+test('倉庫滿了也照撿（標本不佔農產倉庫）', async () => {
+  const ctx = farm({ tiles: {}, cap: 10, inv: { wheat: 10 }, deadBugs: [dead(0, 0)] }, { flags: { autoSell: false } });
+  await run(ctx, 3);
+  assert.equal(ctx.t.stats.specimen, 1);
+});
+
+test('機器、建物、鐵軌、柵欄門上的遺體不點', async () => {
+  const ctx = farm({
+    tiles: { '1,1': { t: 'building', id: 'robot_charger' }, '1,2': { t: 'deco', id: 'rail' }, '1,3': { t: 'deco', id: 'gate_x' }, '1,4': { t: 'device', id: 'bug_box', bx: { list: [], dead: [] } } },
+    deadBugs: [dead(1, 1), dead(1, 2), dead(1, 3), dead(1, 4)],
+  });
+  ctx.world.CFG.decos = Object.assign({}, ctx.world.CFG.decos, { gate_x: { name: '門', fenceGate: true } });
+  await run(ctx, 4);
+  assert.deepEqual(handTaps(ctx), []);
+  assert.equal(ctx.world.gateMenus || 0, 0);
+  assert.equal(ctx.world.S.bug261.dead.length, 4);
+});
+
+test('別座島的遺體在鐵軌上（撿不了）：不算有事做，不會一直切過去', async () => {
+  const ctx = farm({ tiles: {}, maps: [{ tiles: { '1,1': { t: 'deco', id: 'rail' } } }], deadBugs: [dead(1, 1, LOW, { mi: 1 })] }, { flags: { islandMode: 'all' } });
+  await run(ctx, 20);
+  assert.equal(ctx.t.stats.hops, 0);
+});
+
+test('排好之後那一格蓋了別的東西（機器）：不點', async () => {
+  const ctx = farm({ tiles: {}, deadBugs: [dead(0, 0), dead(0, 1)] });
+  ctx.world.S.sel.tool = 'hand';
+  ctx.world.afterAct = () => { ctx.world.S.maps[0].tiles['0,1'] = { t: 'building', id: 'robot_charger' }; };
+  await run(ctx, 3);
+  assert.deepEqual(handTaps(ctx), ['0,0']);
+});
+
+test('關掉 autoPickSpecimens：不去撿', async () => {
+  const ctx = farm({ tiles: {}, deadBugs: [dead(0, 0)] }, { flags: { autoPickSpecimens: false } });
+  await run(ctx, 3);
+  assert.deepEqual(handTaps(ctx), []);
+});
+
+test('撿不起來（遊戲沒反應）：退避，不會每個週期狂點，也不算數', async () => {
+  const ctx = farm({ tiles: {}, deadBugs: [dead(0, 0)], deadBroken: true });
+  await run(ctx, 20);
+  assert.ok(handTaps(ctx).length >= 2 && handTaps(ctx).length <= 4, '點了 ' + handTaps(ctx).length + ' 下');
+  assert.equal(ctx.t.stats.specimen, 0);
+});
+
+test('排好之後遺體不見了：那一格不點（不然會變成收成別的東西）', async () => {
+  const ctx = farm({ tiles: {}, deadBugs: [dead(0, 0), dead(0, 1)] });
+  ctx.world.S.sel.tool = 'hand';
+  ctx.world.afterAct = () => { ctx.world.S.bug261.dead = []; }; // 撿第一個的當下，另一個剛好消失
+  await run(ctx, 3);
+  assert.equal(handTaps(ctx).length, 1);
+});
+
+test('動物離家時，牠家那一格的遺體也撿得到', async () => {
+  const ctx = farm({ tiles: { '2,2': { t: 'animal', id: 'egg_hen', stage: 9, stack: 0, timer: 99999, cycles: 5 } }, deadBugs: [dead(2, 2)] });
+  ctx.world.RT.agents['0:2,2'] = { x: 4, y: 4 };
+  await run(ctx, 3);
+  assert.equal(ctx.t.stats.specimen, 1);
+});
+
+test('別座島有遺體：全島輪流時會切過去撿；只做這座時不動', async () => {
+  const mk = (islandMode) => farm({ tiles: {}, maps: [{ tiles: {} }], deadBugs: [dead(1, 1, LOW, { mi: 1 })] }, { flags: { islandMode } });
+  const all = mk('all');
+  await run(all, 20);
+  assert.equal(all.t.stats.specimen, 1);
+  const cur = mk('current');
+  await run(cur, 20);
+  assert.equal(cur.t.stats.specimen, 0);
+  assert.deepEqual(handTaps(cur), []);
 });
 
 const rats = (relBugs) => farm({ tiles: { '2,2': { t: 'building', id: 'trash_station', rats: 1, g: 0, r: 0, s: 0 } }, relBugs });

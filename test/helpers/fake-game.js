@@ -499,7 +499,7 @@ function attachWorld(env, o = {}) {
   // 最外層：「全部隱藏」時所有點擊無效；動物離家要有點擊記號
   // 野外昆蟲（官方 g116 act → catchWild61 → catchAsk61）：收成／昆蟲工具點到停著昆蟲的格子，只抓蟲、不做那一格的事，並跳出「抓到昆蟲」視窗。
   // 和官方一樣：按「關閉」＝放生；視窗還開著又抓到下一隻時，前一隻就不見了（pendingPrompt 被蓋掉）。
-  S.bug261 = { rel: [], book: {} };
+  S.bug261 = { rel: [], book: {}, spec: {}, dead: (o.deadBugs || []).map((d) => Object.assign({ mi: 0, t: 0 }, d)) };
   const bugs = world.bugs = { wild: (o.wildBugs || []).map((w) => Object.assign({ mi: 0 }, w)), get released() { return S.bug261.rel.map((r) => r.sp); }, closedByX: 0 };
   function catchWild(W) {
     bugs.wild = bugs.wild.filter((w) => w !== W);
@@ -515,6 +515,8 @@ function attachWorld(env, o = {}) {
     for (const r of ['common', 'rare', 'epic']) doc._q1.delete('#modalBody .r61-' + r);
     const rar = (CFG.bugs261.species[W.sp] || {}).rarity;
     if (rar) doc.q1('#modalBody .r61-' + rar, new FakeEl(doc, 'span'));
+    doc._q1.delete('#modalBody .cat61 h3');
+    doc.q1('#modalBody .cat61 h3', Object.assign(new FakeEl(doc, 'h3'), { textContent: (CFG.bugs261.species[W.sp] || {}).name || '' }));
     S.bug261.book[W.sp] = { got: 1 }; // 抓到的當下就登記
     const release = () => { if (!o.releaseBroken) S.bug261.rel.push({ sp: W.sp }); };
     world.pendingPrompt = release;
@@ -546,6 +548,16 @@ function attachWorld(env, o = {}) {
     RT.lastAnimalTap = null;
     const W = ['hand', 'insect'].includes(S.sel.tool) && bugs.wild.find((w) => w.mi === S.cur && w.k === k);
     if (W) { catchWild(W); return; }
+    // 柵欄門：收成工具點下去先跳小選單（官方 gateMenu2726 在撿遺體之前）
+    if (S.sel.tool === 'hand' && T && T.t === 'deco' && ((CFG.decos || {})[T.id] || {}).fenceGate) { world.gateMenus = (world.gateMenus || 0) + 1; return; }
+    // 地上的昆蟲遺體（官方 collectDead61）：收成工具點到就撿，同一格的全部做成標本，那一格原本的東西不動
+    const dead = S.bug261.dead.filter((d) => d.mi === S.cur && d.x === x && d.y === y);
+    if (S.sel.tool === 'hand' && dead.length && !o.deadBroken) {
+      S.bug261.dead = S.bug261.dead.filter((d) => !dead.includes(d));
+      for (const d of dead) S.bug261.spec[d.sp] = (S.bug261.spec[d.sp] || 0) + 1;
+      if (world.afterAct) world.afterAct(k);
+      return;
+    }
     actCore(x, y);
     if (world.afterAct) world.afterAct(k); // 測試用：每次點完呼叫（模擬「點的當中，遊戲狀態被別的東西改了」）
   }
