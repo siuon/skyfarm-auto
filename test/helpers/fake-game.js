@@ -497,6 +497,35 @@ function attachWorld(env, o = {}) {
   }
 
   // 最外層：「全部隱藏」時所有點擊無效；動物離家要有點擊記號
+  // 野外昆蟲（官方 g116 act → catchWild61 → catchAsk61）：收成／昆蟲工具點到停著昆蟲的格子，只抓蟲、不做那一格的事，並跳出「抓到昆蟲」視窗。
+  // 和官方一樣：按「關閉」＝放生；視窗還開著又抓到下一隻時，前一隻就不見了（pendingPrompt 被蓋掉）。
+  const bugs = world.bugs = { wild: (o.wildBugs || []).map((w) => Object.assign({ mi: 0 }, w)), released: [], closedByX: 0 };
+  function catchWild(W) {
+    bugs.wild = bugs.wild.filter((w) => w !== W);
+    const g = (CFG.bugs261.species[W.sp] || {}).group;
+    let bx = null, why = '還沒有飼育箱（昆蟲 · 設施，Lv 12）。';
+    for (const Mi of S.maps) for (const T of Object.values(Mi.tiles)) {
+      if (!T || T.t !== 'device' || T.id !== 'bug_box' || bx) continue;
+      if (T.bx.list.length >= 6) why = '這箱滿了（最多 6 隻）';
+      else if (g === 'firefly' && !T.nearRiver) why = '螢火蟲的飼育箱要放在河邊 3 格內';
+      else bx = T.bx;
+    }
+    for (const id of ['#cBox61', '#cNym267', '#cRel61']) doc._q1.delete('#modalBody ' + id);
+    world.pendingPrompt = () => { bugs.released.push(W.sp); };
+    modal.hidden = false;
+    modalTitle.textContent = '抓到昆蟲';
+    const btn = new FakeEl(doc, 'button');
+    const shut = () => { world.pendingPrompt = null; modal.hidden = true; modalTitle.textContent = ''; };
+    if (g === 'dragonfly') doc.q1('#modalBody #cNym267', btn);
+    else {
+      doc.q1('#modalBody #cBox61', btn);
+      btn.disabled = !bx;
+      btn.parentElement = { nextElementSibling: { textContent: bx ? '會放進這座島的飼育箱（空箱）。' : why } };
+      btn.onclick = () => { if (btn.disabled || o.boxBroken) return; shut(); bx.list.push({ id: 'w' + bugs.wild.length, sp: W.sp, st: 'adult', p: 0, life: 0 }); };
+    }
+    const rel = doc.q1('#modalBody #cRel61', new FakeEl(doc, 'button'));
+    if (rel) rel.onclick = () => { shut(); bugs.released.push(W.sp); };
+  }
   function act(x, y) {
     const k = x + ',' + y, T = M.tiles[k];
     world.acts.push({ k, cur: S.cur, tool: S.sel.tool, care: S.sel.care, none49: S.sel.none49, type: T && T.t, id: T && T.id });
@@ -509,6 +538,8 @@ function attachWorld(env, o = {}) {
       if (!near && !marked && ['hand', 'animal', 'remove', 'store', 'move', 'care'].includes(S.sel.tool)) { RT.lastAnimalTap = null; return; }
     }
     RT.lastAnimalTap = null;
+    const W = ['hand', 'insect'].includes(S.sel.tool) && bugs.wild.find((w) => w.mi === S.cur && w.k === k);
+    if (W) { catchWild(W); return; }
     actCore(x, y);
     if (world.afterAct) world.afterAct(k); // 測試用：每次點完呼叫（模擬「點的當中，遊戲狀態被別的東西改了」）
   }
@@ -810,7 +841,7 @@ function attachWorld(env, o = {}) {
     doc.q1('#modalBody tr[data-bs259] input.cb259', ui.rows.length ? ui.rows[0].cb : null);
     refreshBar();
   };
-  modalClose.onclick = () => { modal.hidden = true; modalTitle.textContent = ''; clearUnitPanel(); clearShop(); tabShop.classList.remove('on'); clearDeco(); };
+  modalClose.onclick = () => { if (world.pendingPrompt) { const cb = world.pendingPrompt; world.pendingPrompt = null; bugs.closedByX += 1; cb(); } modal.hidden = true; modalTitle.textContent = ''; clearUnitPanel(); clearShop(); tabShop.classList.remove('on'); clearDeco(); };
 
   // ───── 畫面上的老鼠與寵物（官方 2.68.1：每個畫面重建 RT.critHit；worldToScreen、meteorTap 是遊戲的除錯入口）─────
   // 世界座標 → 螢幕座標故意平移一個固定量，確認腳本真的有換算（不是直接拿世界座標去點）。

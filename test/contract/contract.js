@@ -30,6 +30,7 @@ module.exports = {
     { prefix: '#modalBody button[data-buy]', game: ['data-buy="${id}" data-q="${q}"'] }, // 店真的開了（裡面有任何「買」按鈕）
     { prefix: '#modalTabs button[data-k="deco"]', game: ['id="modalTabs"', "if (k === 'deco') queueMicrotask(() => { try { visitCard270(el);"] }, // 倉庫的「裝飾倉庫」分頁（店還收在倉庫時，進店的入口在這裡）
     { prefix: '#modalBody [data-vs270]', game: ['<button class="btn" data-vs270>'] }, // 裝飾倉庫最上面的「進去逛逛」（浮島雜貨店）
+    { prefix: '#modalBody #cBox61', game: ['id="cBox61"', "el.querySelector('#cBox61')"] }, // 「抓到昆蟲」視窗的「放進飼育箱」
     { prefix: '#modalTabs button[data-k="produce"]', game: ['id="modalTabs"', 'data-k='] },
     { prefix: '#modalBody tr[data-bs259] input.cb259', game: ['id="modalBody"', 'data-bs259', 'cb259'] },
     { prefix: '#modalBody tr[data-bs259]', game: ['data-bs259'] },
@@ -275,6 +276,17 @@ module.exports = {
         "const foodOf267 = sp => grp61(sp) === 'dung' ? ((BOX61.food || {}).dungEats || 'poop') : ((BOX61.food || {}).item || 'bug_jelly');",
         'for (const f of foods){ if (X.fedF.ok[f]) continue; if (invTake(f, (BOX61.food || {}).perDay || 1)) X.fedF.ok[f] = 1; else hungry = true; }',
         'X.hungry = hungry;',
+      ],
+    },
+    {
+      name: '抓到野外昆蟲：收成／昆蟲工具點到就只抓蟲（那一格的事沒做），跳「抓到昆蟲」視窗；關閉＝放生；放不進去時按鈕是灰的，下一行寫原因；蜻蜓沒有這顆按鈕',
+      game: [
+        "const W = bugAt61(s.wild, S.cur, x, y, t); if (W){ catchWild61(W, cx, cy); return; }",
+        'pendingPrompt = () => release();',
+        "openModal('抓到昆蟲', null,",
+        "`<button class=\"btn\" id=\"cBox61\" ${bx ? '' : 'disabled'}>放進飼育箱</button>`}<button class=\"btn ghost\" id=\"cRel61\">放生</button></div>\n      <p class=\"small\">",
+        "X.list.push({ id: nid61(), sp, st: 'adult', p: 0, life: 0 });",
+        "$('modalClose').onclick = () => { closeModal(); if (pendingPrompt){ const cb = pendingPrompt; pendingPrompt = null; cb('cancel'); } };",
       ],
     },
     { name: '動物走離家時點牠的家無效，要有 lastAnimalTap 記號', game: ['function animalAwayFrom', 'lastAnimalTap', 'lastAnimalTapAt'] },

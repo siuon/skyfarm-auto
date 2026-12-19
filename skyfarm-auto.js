@@ -3,7 +3,7 @@
  *
  * 由 Tampermonkey 透過 @require 載入（設定見 skyfarm-auto.loader.user.js）。
  *
- * 功能（0.28.1）：
+ * 功能（0.29.0）：
  *   - Alt+Shift+S：跳出輸入框，輸入「這次要自動種植的作物」（中文名稱或代號皆可）
  *   - Alt+Shift+A：開啟／關閉自動功能（每次載入頁面一律預設 OFF，不會記住 ON）；
  *                  還沒設定作物就按開啟時，會先跳出輸入框，確認後才開始
@@ -98,6 +98,9 @@
  *          受傷的動物不排收產物、餵食、出貨（點了只會救護）。全島輪流時，別座島有受傷的動物也算「有事做」。野狼嚇到的家畜沒有點一下就好的辦法，只能等或靠狗。
  *      17. 垃圾車來時倒垃圾（CONFIG.autoDumpTrash，預設開）：每天 16:00 起垃圾車輪流停靠各島，停妥在這座島時用收成工具點垃圾站倒（要付垃圾費，
  *          倒完至少留 minCoinsAfterDumpTrash）；不倒的話 3 天後被代收、費用 ×3。車不在時絕不點垃圾站。掃地機器人基座「換集塵袋」時在面板買 1 個（autoSwapParts）。
+ *      18. 抓到昆蟲放進飼育箱（CONFIG.autoBoxBugs，預設開）：「收成」工具點到停著野外昆蟲的格子時，遊戲會先抓到牠、跳出「抓到昆蟲」視窗（你自己點的也一樣），
+ *          腳本按「放進飼育箱」，再把原本要點的那一格補點一次。放不進去（沒有箱子、都滿了、螢火蟲的箱子不在河邊、蜻蜓）就停下來等你選，絕不替你放生；
+ *          也絕不按這個視窗的「關閉」（那等於放生）。腳本不會主動去找野外的昆蟲來抓。
  *       遊戲 2.72 起小選單剛跳出來 350 毫秒內點不算：腳本點小選單按鈕前都先等過（popReady）。
  *       以下三項會用到你的資源，預設關閉，要用請改 CONFIG：
  *          autoWaterTrees（果樹也澆雨水）、autoFeedFish（用倉庫現有的飼料餵魚，不會自動買）、
@@ -134,7 +137,7 @@
   'use strict';
 
   const NAME = 'SkyFarmAuto';
-  const VERSION = '0.28.1';
+  const VERSION = '0.29.0';
   const BADGE_ID = 'skyfarm-auto-badge';
   const PANEL_ID = 'skyfarm-auto-panel';
   const SETTINGS_PANEL_ID = 'skyfarm-auto-settings-panel';
@@ -207,6 +210,7 @@
     autoBuyPetFood: true, // 貓、狗吃倉庫裡的狗飼料／貓飼料（遊戲自己扣），沒庫存就餓著；庫存不夠時到倉庫的「飼料商店」分頁買（會花金幣）
     autoBuyBugJelly: true, // 昆蟲飼育箱每箱每天吃 1 個昆蟲果凍（遊戲自己從倉庫扣），沒有就停止成長；庫存不夠時到浮島雜貨店買（會花金幣；低水位、目標、金幣底線和貓狗飼料共用，以「箱」計）
     autoBuyBirdFood: true, // 寵物鳥每隻每 8 小時吃 1 份鳥飼料（遊戲自己從倉庫扣），沒有就不出門抓蟲；庫存不夠時到浮島雜貨店買（會花金幣；低水位、目標、金幣底線和貓狗飼料共用，以「隻」計）
+    autoBoxBugs: true, // 抓到野外昆蟲（跳出「抓到昆蟲」視窗）時按「放進飼育箱」；放不進去就停下來等你選，不會替你放生
     petFoodLowPerPet: 4, // 狗（貓）飼料的庫存低於「狗（貓）的隻數 × 這個數」，或有狗（貓）餓著，就補貨
     petFoodTargetPerPet: 10, // 補貨補到每隻這麼多份（一次買 10 份，一次最多買 5 次）
     minCoinsAfterBuyPetFood: 100, // 買飼料後至少要剩多少金幣
@@ -265,7 +269,7 @@
 
   const newStats = () => ({
     harvest: 0, plant: 0, water: 0, pest: 0, pick: 0, sellRuns: 0,
-    clean: 0, fruit: 0, fish: 0, machine: 0, feed: 0, honey: 0, meat: 0, parts: 0, hops: 0, petFood: 0, fert: 0, rat: 0, groom: 0, chase: 0, rescue: 0, dump: 0,
+    clean: 0, fruit: 0, fish: 0, machine: 0, feed: 0, honey: 0, meat: 0, parts: 0, hops: 0, petFood: 0, fert: 0, rat: 0, groom: 0, chase: 0, rescue: 0, dump: 0, bug: 0,
   });
   let stats = newStats();
   const wetting = new Set(); // 正在澆到目標濕度的格子（避免在門檻附近來回澆）
@@ -1214,7 +1218,10 @@
       const before = dumpEstimate(g, S.cur, job.T, false).load;
       const coins0 = S.player.coins;
       const [x, y] = job.k.split(',').map(Number);
-      g.act(x, y);
+      if (!tapMap(g, x, y)) {
+        why = '抓到昆蟲的視窗還開著';
+        return;
+      }
       await sleep(150);
       const panelOpen = isModalOpen();
       if (panelOpen) { // 沒倒成、遊戲改開了垃圾站面板（車不算在這裡？）：收掉
@@ -1239,6 +1246,58 @@
         dumpHint = '';
       }
     }
+  }
+
+  // ───────────────────────── 抓到昆蟲 → 飼育箱 ─────────────────────────
+  //
+  // 遊戲的規則：用「收成」（或昆蟲）工具點地圖時，那一格停著野外昆蟲的話，這一下就只是抓蟲（原本要做的事沒做），並跳出「抓到昆蟲」視窗：
+  // 放進飼育箱（#cBox61；沒有放得下的箱子時是灰的；蜻蜓沒有這顆，改成「養水蠆」）／放生（#cRel61）。
+  // 兩個地雷：① 這個視窗按「關閉」等於放生；② 視窗還開著時又抓到第二隻，第一隻會憑空消失（遊戲只記得最後一隻）。
+  // 所以每次點地圖都走 tapMap：點完馬上處理這個視窗，處理不了就不再點任何東西。
+  const CATCH_TITLE = '抓到昆蟲';
+  const catchOpen = () => isModalOpen() && modalTitle() === CATCH_TITLE;
+  // 所有島的飼育箱裡一共幾隻（確認真的放進去了）
+  function boxedBugs(g) {
+    let n = 0;
+    for (const M of g.S.maps || []) {
+      for (const T of Object.values((M && M.tiles) || {})) {
+        if (T && T.t === 'device' && T.id === 'bug_box' && T.bx && Array.isArray(T.bx.list)) n += T.bx.list.length;
+      }
+    }
+    return n;
+  }
+  // 回傳 'none'（沒有這個視窗）／'boxed'（放進飼育箱了）／'stuck'（放不進去，視窗留給玩家）
+  function settleCatch(g) {
+    if (!catchOpen()) return 'none';
+    const btn = document.querySelector('#modalBody #cBox61');
+    if (!CONFIG.autoBoxBugs || !btn || btn.disabled) return 'stuck';
+    const before = boxedBugs(g);
+    btn.click();
+    if (catchOpen() || boxedBugs(g) <= before) return 'stuck';
+    stats.bug += 1;
+    lastActionAt = Date.now();
+    log('抓到昆蟲，放進飼育箱');
+    return 'boxed';
+  }
+  // 視窗留著等玩家選時，標籤上寫的原因
+  function catchStuckText() {
+    if (!CONFIG.autoBoxBugs) return '有視窗開啟（' + CATCH_TITLE + '），暫停中';
+    const btn = document.querySelector('#modalBody #cBox61');
+    if (!btn) return '抓到蜻蜓（不能放飼育箱），請選「養水蠆」或「放生」，選好才會繼續';
+    const line = btn.disabled && btn.parentElement && btn.parentElement.nextElementSibling; // 按鈕下面那行是遊戲寫的原因
+    const why = String((line && line.textContent) || '').trim().replace(/。$/, '').slice(0, 40);
+    return '抓到昆蟲，但放不進飼育箱' + (why ? '：' + why : '') + '。請在視窗裡選，選好才會繼續';
+  }
+  // 點地圖的一格。那一下被野外昆蟲吃掉時，把昆蟲放進飼育箱再補點同一格（那一下遊戲什麼都還沒做）。
+  // 回傳 false＝「抓到昆蟲」的視窗還開著：呼叫的人要馬上停手，也不可以去按視窗的「關閉」
+  function tapMap(g, x, y) {
+    for (let i = 0; i < 6; i++) {
+      g.act(x, y);
+      const r = settleCatch(g);
+      if (r === 'none') return true;
+      if (r === 'stuck') return false;
+    }
+    return true; // 同一格連抓 6 隻（遊戲一座島最多 3 隻）：不會發生，當成點過了、由後面的檢查判斷有沒有成功
   }
 
   // ───────────────────────── 寵物飼料（貓、狗）─────────────────────────
@@ -1320,7 +1379,8 @@
     const spot = shopSpot(g);
     if (spot && spot.mi === S.cur) {
       const [x, y] = spot.k.split(',').map(Number);
-      g.act(x, y); // 點店舖（收成／播種／澆水／照顧工具都行，收回／剷除／搬移不行）
+      // 點店舖（收成／播種／澆水／照顧工具都行，收回／剷除／搬移不行）
+      if (!tapMap(g, x, y)) return { ok: false, opened: false, why: '抓到昆蟲的視窗還開著' };
       const ok = !!(await waitFor(shopOpenNow, 1500));
       return { ok, opened: isModalOpen(), why: ok ? '' : '點了浮島雜貨店但沒有打開' };
     }
@@ -1470,7 +1530,11 @@
         return;
       }
       const [x, y] = tile.split(',').map(Number);
-      g.act(x, y); // 收成工具點充電樁：遊戲開出機器人面板
+      // 收成工具點充電樁：遊戲開出機器人面板
+      if (!tapMap(g, x, y)) {
+        why = '抓到昆蟲的視窗還開著';
+        return;
+      }
       const ready = await waitFor(
         () => isModalOpen() && (document.querySelector('#modalBody .sw84') || document.querySelector('#modalBody .partcard')),
         1500
@@ -2250,7 +2314,7 @@
       }
 
       if ((kind === 'product' || kind === 'feed' || kind === 'meat' || kind === 'rescue') && animalAway(g, k)) markAnimalTap(g, k); // 動物不在家：等同玩家點了畫面上看得到的牠
-      g.act(x, y);
+      if (!tapMap(g, x, y)) break; // 抓到昆蟲、放不進飼育箱：視窗留給玩家選，這一格沒做成也不算失敗
       done += 1;
       // 點完如果跳出小選單（機器選單、沿邊柵欄的「這一格有：」、餓了的雞的「餵食」）：處理掉，不留著卡住自己
       await settlePopup(g, k, kind === 'mcollect' ? 'collect' : kind === 'mload' ? 'load' : kind === 'feed' ? 'feed' : null);
@@ -2601,6 +2665,11 @@
         needSell = true;
         return;
       }
+      // 抓到昆蟲（輔助點到的、或你自己點的）：放進飼育箱
+      if (catchOpen()) {
+        setStatus(settleCatch(g) === 'boxed' ? '抓到昆蟲，放進飼育箱了' : catchStuckText());
+        return;
+      }
       setStatus('有視窗開啟（' + modalTitle() + '），暫停中');
       return; // 玩家自己開了別的視窗，不打擾
     }
@@ -2902,7 +2971,7 @@
         '果樹 ' + stats.fruit + '｜魚池 ' + stats.fish + '｜機器 ' + stats.machine + '｜雜物 ' + stats.clean +
           '｜餵食 ' + stats.feed
       );
-      lines.push('蜂蜜 ' + stats.honey + '｜出貨 ' + stats.meat + '｜換耗材 ' + stats.parts + '｜寵物飼料 ' + stats.petFood + '｜施肥 ' + stats.fert + '｜抓老鼠 ' + stats.rat + '｜梳毛 ' + stats.groom + '｜趕天敵 ' + stats.chase + '｜救護 ' + stats.rescue + '｜倒垃圾 ' + stats.dump);
+      lines.push('蜂蜜 ' + stats.honey + '｜出貨 ' + stats.meat + '｜換耗材 ' + stats.parts + '｜寵物飼料 ' + stats.petFood + '｜施肥 ' + stats.fert + '｜抓老鼠 ' + stats.rat + '｜梳毛 ' + stats.groom + '｜趕天敵 ' + stats.chase + '｜救護 ' + stats.rescue + '｜倒垃圾 ' + stats.dump + '｜昆蟲 ' + stats.bug);
       if (islandLine) lines.push(islandLine);
       // 上一次真的做成事的時間：數字不動、又一直很久以前，就是停住了，看下一行的原因
       lines.push(lastActionAt ? '上次動作：' + fmtSec((Date.now() - lastActionAt) / 1000) + '前' : '開啟後還沒做成任何事');
@@ -3409,6 +3478,7 @@
       bool('autoBuyPetFood', '貓狗飼料自動補貨', '貓、狗自己從倉庫扣狗飼料／貓飼料，沒有就餓著。庫存不夠時到倉庫的「飼料商店」買 10 份。會花金幣；遊戲的確認視窗會核對後才按。'),
       bool('autoBuyBirdFood', '鳥飼料自動補貨', '寵物鳥每隻每 8 小時自己從倉庫扣 1 份鳥飼料，沒有就餓著、不出門抓蟲。庫存不夠時到「浮島雜貨店」買 10 份。會花金幣；低水位、目標、保留金幣和下面的寵物飼料共用（以「隻」計）。'),
       bool('autoBuyBugJelly', '昆蟲果凍自動補貨', '昆蟲飼育箱每箱每天自己從倉庫扣 1 個昆蟲果凍，沒有就停止成長。庫存不夠時到「浮島雜貨店」買 10 個。會花金幣；低水位、目標、保留金幣和下面的寵物飼料共用（以「箱」計）。只養糞金龜的箱子吃糞便，不算。'),
+      bool('autoBoxBugs', '抓到昆蟲放進飼育箱', '收成時點到停在那一格的野外昆蟲（或你自己點到），遊戲會跳出「抓到昆蟲」視窗：自動按「放進飼育箱」再繼續。沒有箱子、箱子滿了、螢火蟲的箱子不在河邊、或抓到蜻蜓時放不進去，會停下來等你選，不會替你放生。箱子裡有昆蟲後每天會吃 1 個昆蟲果凍。'),
       num('petFoodLowPerPet', '補貨低水位（每隻／每箱幾份）', '狗、貓、鳥的飼料庫存低於「隻數 × 這個數」、昆蟲果凍低於「飼育箱數 × 這個數」，或有餓著的就補貨。不能大於補貨目標。', 1, 100, '份'),
       num('petFoodTargetPerPet', '補貨目標（每隻／每箱幾份）', '補貨補到每隻（每箱）這麼多份（一次買 10 份、一次最多買 5 次）。不能小於低水位。', 1, 100, '份'),
       num('minCoinsAfterBuyPetFood', '買寵物飼料後至少保留金幣', '買完金幣要還有這麼多才買。', 0, 10000000, '金幣'),

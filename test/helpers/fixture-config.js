@@ -75,7 +75,7 @@ function makeCfg() {
       well: { name: '水井', kind: 'well' },
     },
     feedShop: { pasture: 4, corn_cake: 6, fish_feed: 5, dog_food: 8, cat_food: 6, bird_food: 2, frozen_mouse: 6, bug_jelly: 2 },
-    bugs261: { species: { tw_rhino: { name: '台灣獨角仙', group: 'rhino' }, dung_a: { name: '糞金龜', group: 'dung' } } },
+    bugs261: { species: { tw_rhino: { name: '台灣獨角仙', group: 'rhino' }, dung_a: { name: '糞金龜', group: 'dung' }, snow_firefly: { name: '雪螢', group: 'firefly' }, df_a: { name: '蜻蜓', group: 'dragonfly' } } },
     // 機器人與耗材（結構同官方設定；數字與官方一致，方便對照）
     buildings: {
       robot_charger: { name: '機器人充電站', size: [1, 1], serves: 'feed' },
