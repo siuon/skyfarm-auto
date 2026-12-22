@@ -3,7 +3,7 @@
  *
  * 由 Tampermonkey 透過 @require 載入（設定見 skyfarm-auto.loader.user.js）。
  *
- * 功能（0.33.0）：
+ * 功能（0.34.0）：
  *   - Alt+Shift+S：跳出輸入框，輸入「這次要自動種植的作物」（中文名稱或代號皆可）
  *   - Alt+Shift+A：開啟／關閉自動功能（每次載入頁面一律預設 OFF，不會記住 ON）；
  *                  還沒設定作物就按開啟時，會先跳出輸入框，確認後才開始
@@ -18,7 +18,7 @@
  *       2. 倉庫剩餘空位 ≤ 門檻 → 開啟倉庫視窗、賣掉設定的作物（含有機版）、關閉倉庫視窗
  *       3. 成熟的設定作物 → 收成；空的田 → 種下設定的作物。
  *          有空田但金幣不夠買種子 → 直接賣掉倉庫裡設定的作物換錢，不等倉庫快滿（CONFIG.sellWhenCantPlant）
- *          選種子像真人一樣一步一步切：播種工具 →「作物」分頁 → 作物分類（例如玉米在「穀物」）→ 點看得見的種子；
+ *          選種子像真人一樣一步一步切：播種工具 →「作物」分頁 → 作物分類（例如玉米在「穀物」）→ 點看得見的種子（百香果、奇異果、火龍果是爬藤，在「爬藤」分頁、沒有分類）；
  *          玩家停在設施、蝴蝶園、花苗、果樹分頁或別的作物分類時也會切回來，絕不去點「藏起來的」品項
  *          （那樣種子雖然選到了，分頁卻還停在設施，點地圖會變成蓋設施）；分頁不在「作物」就不播種、不收成。
  *       4. 還在長（或已枯萎）的設定作物，濕度低於門檻 → 切到澆水工具澆到滿（只用雨水）
@@ -140,7 +140,7 @@
   'use strict';
 
   const NAME = 'SkyFarmAuto';
-  const VERSION = '0.33.0';
+  const VERSION = '0.34.0';
   const BADGE_ID = 'skyfarm-auto-badge';
   const PANEL_ID = 'skyfarm-auto-panel';
   const SETTINGS_PANEL_ID = 'skyfarm-auto-settings-panel';
@@ -1744,12 +1744,20 @@
   // 否則點空田會被擋下並跳出「先從下面選一個」。所以這裡會：
   //   1. 切到播種工具  2.「作物」分頁  3. 作物分類（例如玉米在「穀物」）  4. 點一下種子列裡設定的作物
   //
-  // 種子列的結構（官方 2.68.1）：上方分頁 #trayTabs（設施／作物／果樹／花苗／蝴蝶園）；「作物」分頁裡再分 9 類 #cgrp62
+  // 種子列的結構（官方 2.68.1；2.71 起多「爬藤」分頁）：上方分頁 #trayTabs（設施／作物／果樹／爬藤／花苗／蝴蝶園）；「作物」分頁裡再分 9 類 #cgrp62
   // （穀物、豆類…）；下方 #tray 裡每個品項是 .item[data-id]。所有分頁、分類的品項都一直在畫面結構裡，沒顯示的只是 hidden。
   // 所以直接去點一個「看不見的」玉米是個陷阱：S.sel.seed 雖然會變成玉米，畫面上的分頁卻還停在別處——
   // 停在「設施」「蝴蝶園」時，之後點地圖會被遊戲當成蓋設施／種寄主植物（會花錢，也種不出玉米）；停在「花苗」時品項列根本沒有作物。
   // 所以要像真人一樣一步一步切，每個週期做一步，每一步之後都重新檢查；而且只點「看得見的」品項。
-  const seedTabOk = (sel) => !sel.seedTab || sel.seedTab === 'crops';
+  //
+  // 爬藤（遊戲 2.71 起：百香果、奇異果、火龍果）也是當作物種、收完要重種，但只放在「爬藤」分頁：作物分頁裡看不到，也沒有分類按鈕。
+  // 所以要停在哪個分頁，看設定的作物是不是爬藤。哪些是爬藤和遊戲用同一個判斷：分頁設定裡列的 ids，沒列才看作物的 vine 記號。
+  const isVine = (CFG, id) => {
+    const tab = ((CFG.ui && CFG.ui.trayTabs && CFG.ui.trayTabs.seed) || []).find((x) => x.id === 'vines');
+    return tab && Array.isArray(tab.ids) ? tab.ids.includes(id) : !!(CFG.crops[id] && CFG.crops[id].vine);
+  };
+  const seedTabWant = (CFG) => (isVine(CFG, targetCrop.id) ? { id: 'vines', label: '爬藤' } : { id: 'crops', label: '作物' });
+  const seedTabOk = (sel, CFG) => (sel.seedTab || 'crops') === seedTabWant(CFG).id;
   function cropGroupOf(CFG, id) {
     const groups = (CFG.ui && CFG.ui.cropGroups && CFG.ui.cropGroups.groups) || [];
     const hit = groups.find((x) => Array.isArray(x.ids) && x.ids.includes(id));
@@ -1762,15 +1770,16 @@
       return false;
     }
     const want = targetCrop.id;
-    // 第 2 步：分頁一定要在「作物」（果樹、花苗、設施、蝴蝶園的分頁裡，種子列放的不是作物，點地圖也不是播種）
-    if (!seedTabOk(sel)) {
-      const tab = document.querySelector('#trayTabs button[data-tab="crops"]');
+    // 第 2 步：分頁一定要在「作物」，設定的是爬藤就要在「爬藤」（果樹、花苗、設施、蝴蝶園的分頁裡，種子列放的不是作物，點地圖也不是播種）
+    if (!seedTabOk(sel, g.CFG)) {
+      const go = seedTabWant(g.CFG);
+      const tab = document.querySelector('#trayTabs button[data-tab="' + go.id + '"]');
       if (!tab) {
-        setStatus('無法切到「作物」分頁（找不到分頁按鈕）');
+        setStatus('無法切到「' + go.label + '」分頁（找不到分頁按鈕）');
         return false;
       }
       tab.click();
-      setStatus('切換工具中（播種 → 作物分頁）…');
+      setStatus('切換工具中（播種 → ' + go.label + '分頁）…');
       return false;
     }
     if (sel.none49 || sel.seed !== want) {
@@ -2408,9 +2417,9 @@
       if ((kind === 'pest' || kind === 'rescue') && (S.sel.tool !== 'care' || S.sel.care !== 'catch' || S.sel.none49)) break;
       // 救護：那格現在確實是還受著傷（至少還有 RESCUE_MIN_LEFT_MS）的動物
       if (kind === 'rescue' && !(T0 && T0.t === 'animal' && hurtLeftMs(T0) > RESCUE_MIN_LEFT_MS)) continue;
-      // 播種工具的點擊（收成、播種、魚池）：分頁一定要在「作物」——停在設施、蝴蝶園分頁時，點地圖會被遊戲當成蓋設施、種寄主植物（會花錢）；
+      // 播種工具的點擊（收成、播種、魚池）：分頁一定要在「作物」（設定爬藤時是「爬藤」）——停在設施、蝴蝶園分頁時，點地圖會被遊戲當成蓋設施、種寄主植物（會花錢）；
       // 播種時，選著的種子一定是設定的作物
-      if ((kind === 'harvest' || kind === 'plant' || kind === 'pool') && (S.sel.tool !== 'seed' || !seedTabOk(S.sel))) break;
+      if ((kind === 'harvest' || kind === 'plant' || kind === 'pool') && (S.sel.tool !== 'seed' || !seedTabOk(S.sel, CFG))) break;
       if (kind === 'plant' && (S.sel.none49 || S.sel.seed !== targetCrop.id)) break;
       // 施肥：一定是「照顧」工具的「有機肥」選項（不是化肥、農藥），倉庫真的有有機肥，而且那格現在確實還適合施肥
       if (kind === 'fert') {

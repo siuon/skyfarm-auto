@@ -8,7 +8,7 @@ function makeCfg() {
     meta: { configVersion: 'fixture', saveFormatVersion: 1 },
     // 種子列的分頁與作物分類（結構同官方 ui.trayTabs.seed／ui.cropGroups；分類只列測試用得到的作物）
     ui: {
-      trayTabs: { seed: [{ id: 'facility' }, { id: 'crops' }, { id: 'trees' }, { id: 'flowers' }, { id: 'bfgarden' }] },
+      trayTabs: { seed: [{ id: 'facility' }, { id: 'crops' }, { id: 'trees' }, { id: 'vines', label: '爬藤', ids: ['passion_fruit', 'kiwi'] }, { id: 'flowers' }, { id: 'bfgarden' }] },
       cropGroups: {
         groups: [
           { id: 'forage', label: '牧草', ids: ['pasture'] },
@@ -38,6 +38,9 @@ function makeCfg() {
       taro: { name: '芋頭', seedCost: 125, growSeconds: 9000, yield: 1, sellPrice: 480 },
       rice: { name: '水稻', seedCost: 120, growSeconds: 10800, yield: 1, sellPrice: 510 },
       pumpkin: { name: '南瓜', seedCost: 140, growSeconds: 14400, yield: 1, sellPrice: 580 },
+      // 爬藤（官方 2.71 起）：當作物種，但放在播種的「爬藤」分頁
+      passion_fruit: { name: '百香果', seedCost: 60, growSeconds: 14400, yield: 1, sellPrice: 115, vine: true },
+      kiwi: { name: '奇異果', seedCost: 72, growSeconds: 18000, yield: 1, sellPrice: 138, vine: true },
       coffee: { name: '咖啡', seedCost: 460, growSeconds: 36000, yield: 1, sellPrice: 1770 },
     },
     trees: {

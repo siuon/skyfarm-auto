@@ -58,7 +58,7 @@ module.exports = {
     { prefix: '#tray .item[data-id="', game: ['id="tray"', 'data-id='] },
     // 種子列的分頁（設施／作物／果樹／花苗／蝴蝶園）與作物分類（穀物、豆類…）：腳本要像真人一樣一步一步切到「作物 → 穀物 → 玉米」
     { prefix: 'button[data-af2672="bath"]', game: ['data-af2672="${v}"', "b('bath', img('ui_tool_water'), L.bath,"] }, // 點髒了的寵物跳出的小選單（#pick53）裡的「梳毛」（貓）／「洗澡」（狗）
-    { prefix: '#trayTabs button[data-tab="crops"]', game: ["TTAB.id = 'trayTabs'", 'data-tab="${c.id}"'] },
+    { prefix: '#trayTabs button[data-tab="', game: ["TTAB.id = 'trayTabs'", 'data-tab="${c.id}"'] },
     { prefix: '#cgrp62 button[data-cg62="', game: ["CGB62.id = 'cgrp62'", 'data-cg62="${c.id}"'] },
     { prefix: 'button[data-oe2543="tile"]', game: ['data-oe2543="tile"'] }, // 「這一格有：」選單
     { prefix: 'button[data-ck248="feed"]', game: ['data-ck248'] }, // 餓了的雞鴨小選單
@@ -211,6 +211,20 @@ module.exports = {
         "tray.querySelectorAll('.item').forEach(el => { const isT = !!CFG.trees[el.dataset.id]; el.hidden = tab === 'trees' ? !isT : isT; });",
         "const g = b.dataset.cg62; if (g === curGroup62()) return; S.sel.cropGrp62 = g;",
       ],
+    },
+    {
+      name: '爬藤（2.71 起）只放在播種的「爬藤」分頁：哪些是爬藤看分頁設定的 ids（沒列才看 vine 記號）、分頁代號是 vines、作物分頁裡看不到、也沒有分類',
+      game: [
+        "const VINES271 = (((CFG.ui.trayTabs || {}).seed || []).find(t => t.id === 'vines') || {}).ids || Object.keys(CFG.crops).filter(id => CFG.crops[id].vine);",
+        "function pickVines271(){ S.sel.seedTab = 'vines';",
+        'for (const el of items) el.hidden = !VINE271.has(el.dataset.id);',
+        "tray.querySelectorAll('.item').forEach(el => { if (VINE271.has(el.dataset.id)) el.hidden = true; });",
+        'for (const id of VINE271) delete CGOF62[id]; }',
+      ],
+    },
+    {
+      name: '新作物的「連點防誤選」（2.71 起）只擋真人的點擊（isTrusted），輔助點選項列不受影響',
+      game: ["window.addEventListener('click', e => { if (!e.isTrusted || !S || !e.target.closest) return; const now = performance.now(), cap = e.target.closest('#cap2522'), it = e.target.closest('#tray .item');"],
     },
     {
       name: '播種工具停在「設施」分頁時，點地圖會被當成蓋設施（會花錢、不是播種）——所以腳本播種前一定要先切回「作物」分頁',

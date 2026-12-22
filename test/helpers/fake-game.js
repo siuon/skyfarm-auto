@@ -152,7 +152,10 @@ function attachWorld(env, o = {}) {
   // 花苗分頁整個換掉品項列（沒有作物項目）。測試用 o.seedTray 開啟；沒開時維持舊行為（所有作物項目都看得見、沒有分頁）。
   const GROUPS = (CFG.ui && CFG.ui.cropGroups && CFG.ui.cropGroups.groups) || [];
   const groupOf = (id) => (GROUPS.find((g) => g.ids.includes(id)) || { id: 'other' }).id;
-  const curGroup = () => (!S.sel.none49 && CFG.crops[S.sel.seed] ? groupOf(S.sel.seed) : (S.sel.cropGrp62 || (GROUPS[0] || {}).id));
+  // 爬藤（官方 2.71）：只出現在「爬藤」分頁，作物分頁與作物小分類都沒有；也沒有「爬藤」分類按鈕
+  const VINES = (((CFG.ui && CFG.ui.trayTabs && CFG.ui.trayTabs.seed) || []).find((t) => t.id === 'vines') || {}).ids || Object.keys(CFG.crops).filter((id) => CFG.crops[id].vine);
+  const isVine = (id) => VINES.includes(id);
+  const curGroup = () => (!S.sel.none49 && CFG.crops[S.sel.seed] && !isVine(S.sel.seed) ? groupOf(S.sel.seed) : (S.sel.cropGrp62 || (GROUPS[0] || {}).id));
   const tabBtn = {};
   const grpBtn = {};
   world.seedTabClicks = []; world.groupClicks = []; world.facilityActs = []; world.bfActs = [];
@@ -161,7 +164,7 @@ function attachWorld(env, o = {}) {
     const tab = S.sel.seedTab || 'crops', g = curGroup();
     for (const id of Object.keys(CFG.crops)) {
       const el = trayItem[id];
-      el.hidden = !(tab === 'crops' && groupOf(id) === g);
+      el.hidden = isVine(id) ? tab !== 'vines' : !(tab === 'crops' && groupOf(id) === g);
       // 花苗分頁：品項列整個換成花苗，作物項目不在畫面結構裡
       if (tab === 'flowers') doc._q1.delete('#tray .item[data-id="' + id + '"]');
       else doc.q1('#tray .item[data-id="' + id + '"]', el);
@@ -170,13 +173,17 @@ function attachWorld(env, o = {}) {
     for (const [k, b] of Object.entries(grpBtn)) b.classList[k === g ? 'add' : 'remove']('on');
   }
   if (o.seedTray) {
-    for (const id of o.noTabBar ? [] : ['facility', 'crops', 'trees', 'flowers', 'bfgarden']) {
+    for (const id of o.noTabBar ? [] : ['facility', 'crops', 'trees', 'vines', 'flowers', 'bfgarden']) {
+      if (id === 'vines' && o.noVineTab) continue;
       const b = new FakeEl(doc, 'button');
       b.dataset.tab = id;
       b.onclick = () => {
         world.seedTabClicks.push(id);
         if (o.tabBroken) return; // 模擬「點了沒反應」
         S.sel.seedTab = id;
+        // 遊戲：進「爬藤」分頁會先選第一種爬藤；選著爬藤時離開到「作物」，換回上次的作物
+        if (id === 'vines' && !isVine(S.sel.seed)) S.sel.seed = VINES[0];
+        if (id === 'crops' && isVine(S.sel.seed)) S.sel.seed = S.lastCrop && !isVine(S.lastCrop) ? S.lastCrop : 'wheat';
         if (id === 'crops' && !CFG.crops[S.sel.seed]) S.sel.seed = 'wheat'; // 遊戲：回到作物分頁時，選著的不是作物就換回上次的作物
         rebuildSeedTray();
       };

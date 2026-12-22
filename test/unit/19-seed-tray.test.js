@@ -7,6 +7,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { boot, soil, crop, step } = require('../helpers/boot');
+const { makeCfg } = require('../helpers/fixture-config');
 
 const run = async (ctx, n, ms = 500) => { for (let i = 0; i < n; i++) await step(ctx, ms); };
 const empties = (n) => Object.fromEntries(Array.from({ length: n }, (_, i) => [i + ',0', soil()]));
@@ -155,4 +156,72 @@ test('收成也一樣：設施分頁時，成熟的作物不用播種工具去�
   await run(ctx, 6);
   assert.equal(ctx.world.facilityActs.length, 0);
   assert.equal(ctx.world.S.inv.corn, 1, '切回作物分頁後照常收成');
+});
+
+// ───── 爬藤分頁（官方 2.71：百香果、奇異果、火龍果放在播種的「爬藤」分頁，作物分頁裡沒有）─────
+const planted = (ctx, id) => Object.values(ctx.world.M.tiles).filter((T) => T.crop && T.crop.id === id).length;
+const watchItem = (ctx, id) => {
+  const el = ctx.world.trayItem[id], orig = el.onclick, seen = [];
+  el.onclick = (e) => { seen.push(!el.hidden); orig(e); };
+  return seen;
+};
+
+test('設定的作物是爬藤：切到「爬藤」分頁、點看得見的那一種，然後才種', async () => {
+  for (const tab of ['crops', 'facility', 'trees', 'flowers', 'bfgarden', undefined]) {
+    const ctx = boot2({ seedTab: tab, seed: 'wheat' }, {}, { crop: 'kiwi' });
+    const seen = watchItem(ctx, 'kiwi');
+    await run(ctx, 8);
+    assert.deepEqual(ctx.world.seedTabClicks, ['vines'], '只點一次「爬藤」分頁（原本在 ' + tab + '）');
+    assert.deepEqual(seen, [true], '奇異果只點一次，而且看得見');
+    assert.deepEqual(ctx.world.groupClicks, [], '爬藤沒有作物分類，不去點');
+    assert.equal(planted(ctx, 'kiwi'), 3, '三塊空田都種了奇異果（原本在 ' + tab + '）');
+    assert.equal(planted(ctx, 'passion_fruit'), 0, '沒有種到遊戲預選的第一種爬藤');
+    assert.equal(ctx.world.facilityActs.length + ctx.world.bfActs.length, 0);
+  }
+});
+
+test('設定的作物是爬藤、已經在「爬藤」分頁選好：不再亂點分頁，直接種；成熟的也照收', async () => {
+  const ctx = boot2({ seedTab: 'vines', seedFac: undefined, seed: 'kiwi' }, { tiles: { ...empties(2), '5,0': soil({ crop: crop('kiwi', 18000) }) } }, { crop: 'kiwi' });
+  await run(ctx, 8);
+  assert.deepEqual(ctx.world.seedTabClicks, []);
+  assert.equal((ctx.world.S.inv.kiwi || 0) + (ctx.world.S.inv.org_kiwi || 0), 1, '收了一顆成熟的奇異果');
+  assert.equal(planted(ctx, 'kiwi'), 3, '空田和剛收完的那格都種回奇異果');
+});
+
+test('玩家停在「爬藤」分頁、設定的作物是玉米：切回「作物」分頁種玉米，不會種到爬藤，也不會來回切', async () => {
+  const ctx = boot2({ seedTab: 'vines', seedFac: undefined, seed: 'kiwi' });
+  const seen = watchCorn(ctx);
+  await run(ctx, 10);
+  assert.deepEqual(ctx.world.seedTabClicks, ['crops']);
+  assert.deepEqual(seen, [true]);
+  assert.equal(planted(ctx, 'corn'), 3);
+  assert.equal(planted(ctx, 'kiwi') + planted(ctx, 'passion_fruit'), 0);
+});
+
+test('遊戲設定沒有列爬藤分頁的品項時，改看作物自己的 vine 記號（和遊戲的判斷一樣）', async () => {
+  const cfg = makeCfg();
+  delete cfg.ui.trayTabs.seed.find((t) => t.id === 'vines').ids;
+  const ctx = boot2({ seedTab: 'crops', seedFac: undefined, seed: 'wheat' }, { cfg }, { crop: 'kiwi' });
+  await run(ctx, 8);
+  assert.deepEqual(ctx.world.seedTabClicks, ['vines']);
+  assert.equal(planted(ctx, 'kiwi'), 3);
+});
+
+test('找不到「爬藤」分頁按鈕：不點地圖，狀態寫清楚', async () => {
+  const ctx = boot2({ seedTab: 'crops', seedFac: undefined, seed: 'wheat' }, { noVineTab: true }, { crop: 'kiwi' });
+  await run(ctx, 4);
+  assert.equal(planted(ctx, 'kiwi') + planted(ctx, 'wheat'), 0);
+  assert.match(ctx.t.status, /無法切到「爬藤」分頁/);
+});
+
+test('種爬藤種到一半，分頁被切到「作物」：剩下的先停，不在錯的分頁點地圖', async () => {
+  const ctx = boot2({ seedTab: 'vines', seedFac: undefined, seed: 'kiwi' }, { tiles: empties(5) }, { crop: 'kiwi' });
+  const at = [];
+  const { world } = ctx;
+  let once = false;
+  world.afterAct = () => { at.push(world.S.sel.seedTab); if (!once) { once = true; world.S.sel.seedTab = 'crops'; } };
+  await run(ctx, 12);
+  assert.ok(at.length > 1);
+  assert.ok(at.every((x) => x === 'vines'), '每次點地圖時都在「爬藤」分頁：' + at.join(','));
+  assert.equal(planted(ctx, 'kiwi'), 5, '切回來之後種完');
 });

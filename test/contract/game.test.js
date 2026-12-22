@@ -89,9 +89,12 @@ test('設定 crops：名稱、種子價、成長秒數、產量、售價', () =>
 test('設定 items：有機版物品命名是 org_<作物代號>，並用 organicOf 指回作物（賣出判斷靠這個命名）', () => {
   const organic = Object.entries(CFG.items).filter(([, v]) => v.organicOf);
   assert.ok(organic.length > 0, '至少要有一種有機物品');
+  // 菇類（2.71 起）不是田裡種的，從菇菇室的菇菇包收成
+  const mushrooms = Object.values((CFG.mushrooms271 || {}).bags || {}).map((b) => b.item);
   for (const [id, v] of organic) {
     assert.equal(id, 'org_' + v.organicOf, id);
-    assert.ok(CFG.crops[v.organicOf] || CFG.trees[v.organicOf], id + ' 對應的作物或果樹要存在');
+    assert.ok(CFG.crops[v.organicOf] || CFG.trees[v.organicOf] || mushrooms.includes(v.organicOf), id + ' 對應的作物、果樹或菇類要存在');
+    assert.ok(CFG.items[v.organicOf], id + ' 對應的一般版物品要存在');
   }
   assert.ok(CFG.items.org_wheat && CFG.items.org_wheat.organicOf === 'wheat');
 });
@@ -201,6 +204,11 @@ test('設定 ui：種子列有「作物」分頁，作物分類（穀物…）�
     }
   }
   assert.equal(seen.get('corn'), 'grain', '玉米在「穀物」分類（使用者回報的情境）');
+  // 每種作物都要找得到：不是在作物分類裡，就是在「爬藤」分頁裡，而且只在其中一邊（花苗不在 crops）
+  const vines = (CFG.ui.trayTabs.seed.find((t) => t.id === 'vines') || {}).ids;
+  assert.ok(Array.isArray(vines) && vines.length > 0, '「爬藤」分頁列出有哪些爬藤');
+  for (const id of vines) assert.ok(CFG.crops[id] && !seen.has(id), id + ' 是作物，而且不在作物分類裡');
+  assert.deepEqual(Object.keys(CFG.crops).filter((id) => CFG.crops[id].vine).sort(), [...vines].sort(), 'vine 記號和「爬藤」分頁列的一致');
 });
 
 test('設定 rats：9 級起、倉庫與垃圾站各有老鼠上限、點老鼠 3 下抓 1 隻（腳本點畫面上的老鼠）', () => {
