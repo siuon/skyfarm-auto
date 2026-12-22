@@ -3,7 +3,7 @@
  *
  * 由 Tampermonkey 透過 @require 載入（設定見 skyfarm-auto.loader.user.js）。
  *
- * 功能（0.34.0）：
+ * 功能（0.35.0）：
  *   - Alt+Shift+S：跳出輸入框，輸入「這次要自動種植的作物」（中文名稱或代號皆可）
  *   - Alt+Shift+A：開啟／關閉自動功能（每次載入頁面一律預設 OFF，不會記住 ON）；
  *                  還沒設定作物就按開啟時，會先跳出輸入框，確認後才開始
@@ -103,6 +103,8 @@
  *          珍稀的放不進去（沒有箱子、都滿了、螢火蟲的箱子不在河邊、蜻蜓）就停下來等你選，絕不替你放生；也絕不按這個視窗的「關閉」（那等於放生）。
  *          放生的昆蟲死掉後有一半機會在地上留下遺體：用收成工具撿起來做成標本（CONFIG.autoPickSpecimens，預設開）；
  *          飼育箱裡的遺體也撿：打開飼育箱面板、點箱子裡翻肚的那隻、關掉面板。
+ *      19. 菇菇室有可以收的菇 → 用收成工具點一下，整間一次收（CONFIG.autoCollectMushrooms，預設開）；沒有可以收的絕不點（會開出面板）。
+ *          不放菇菇包、不擴充（要花錢）。橡樹下冒出松露 → 點橡樹撿起來（CONFIG.autoPickTruffles，預設開；3 天沒撿會消失）。都不會自動賣掉。
  *          腳本不會主動去找野外的昆蟲來抓。點老鼠、天敵時會避開島上放生的昆蟲（點到牠們遊戲會改開昆蟲面板）。
  *       遊戲 2.72 起小選單剛跳出來 350 毫秒內點不算：腳本點小選單按鈕前都先等過（popReady）。
  *       以下三項會用到你的資源，預設關閉，要用請改 CONFIG：
@@ -140,7 +142,7 @@
   'use strict';
 
   const NAME = 'SkyFarmAuto';
-  const VERSION = '0.34.0';
+  const VERSION = '0.35.0';
   const BADGE_ID = 'skyfarm-auto-badge';
   const PANEL_ID = 'skyfarm-auto-panel';
   const SETTINGS_PANEL_ID = 'skyfarm-auto-settings-panel';
@@ -165,6 +167,8 @@
     autoCollectAnimalProducts: true, // 生產型動物累積的產物（蛋、奶、羊毛…）自動收
     autoHarvestMeatAnimals: true, // 長大了的肉用動物自動出貨（點一下，肉進倉庫、動物就沒了；不收的話長大 2 天後牠會自己死掉）。不會補買小動物
     autoCollectHoney: true, // 蜂箱裡存的蜂蜜自動收進倉庫（倉庫放得下才收）
+    autoCollectMushrooms: true, // 菇菇室裡可以收的菇自動收（點一下整間一次收；倉庫放得下整間才收）。不放菇菇包、不擴充（要花錢）
+    autoPickTruffles: true, // 橡樹下冒出來的松露自動撿（10 月～隔年 2 月，3 天沒撿就消失；倉庫放得下才撿）
     autoFeedAnimals: true, // 餓了的動物自動餵（點一下）；只用倉庫現有的飼料，不夠就不餵、不自動買。肉用動物長大後不用餵（直接出貨）
     buyFeedWhenShort: true, // 飼料不夠時，在遊戲開著「飼料不夠時自動買」的前提下，用金幣照商店價補買（補買後金幣要高於 minCoinsAfterBuyFeed）
     minCoinsAfterBuyFeed: 100, // 補買飼料後至少要剩多少金幣（只有開了 buyFeedWhenShort 才用到）
@@ -274,7 +278,7 @@
 
   const newStats = () => ({
     harvest: 0, plant: 0, water: 0, pest: 0, pick: 0, sellRuns: 0,
-    clean: 0, fruit: 0, fish: 0, machine: 0, feed: 0, honey: 0, meat: 0, parts: 0, hops: 0, petFood: 0, fert: 0, rat: 0, groom: 0, chase: 0, rescue: 0, dump: 0, bug: 0, bugFree: 0, specimen: 0,
+    clean: 0, fruit: 0, fish: 0, machine: 0, feed: 0, honey: 0, meat: 0, parts: 0, hops: 0, petFood: 0, fert: 0, rat: 0, groom: 0, chase: 0, rescue: 0, dump: 0, bug: 0, bugFree: 0, specimen: 0, mushroom: 0, truffle: 0,
   });
   let stats = newStats();
   const wetting = new Set(); // 正在澆到目標濕度的格子（避免在門檻附近來回澆）
@@ -520,6 +524,23 @@
   const isHive = (T, CFG) =>
     !!T && T.t === 'device' && !!(CFG.devices && CFG.devices[T.id] && CFG.devices[T.id].kind === 'hive');
   const honeyStored = (T) => Object.values(T.honey || {}).reduce((a, b) => a + (b > 0 ? b : 0), 0);
+
+  // 菇菇室（遊戲 2.71 起；建築 mushroom_room）：T.mr271.bags 是裡面的菇菇包，ready＝這一次出的菇可以收了。
+  // 點一下整間一次收；沒有可以收的時候點下去會開面板（上面有會花錢的「放菇菇包」「擴充」）。
+  // 回傳 { bags: 可以收的有幾包, qty: 一共幾朵 }；不是菇菇室、或沒有可以收的都是 0。
+  function mushroomsReady(T, CFG) {
+    const out = { bags: 0, qty: 0 };
+    if (!T || T.t !== 'building' || T.id !== 'mushroom_room') return out;
+    const defs = (CFG.mushrooms271 && CFG.mushrooms271.bags) || {};
+    for (const b of (T.mr271 && T.mr271.bags) || []) {
+      if (!b || !b.ready || !defs[b.id]) continue;
+      out.bags += 1;
+      out.qty += defs[b.id].perFlush || 1;
+    }
+    return out;
+  }
+  // 橡樹下的松露（遊戲 2.71 起）：T.tf271。這時候不管用什麼工具點那棵橡樹，遊戲都先撿松露、不做別的事。
+  const hasTruffle = (T) => !!T && T.t === 'deco' && T.id === 'oak' && !!T.tf271;
 
   // 倉庫裡設定的作物（含有機版）有幾個
   const targetStock = (S) =>
@@ -1845,7 +1866,8 @@
   // 只撿落在空地、田、樹、雜物、動物、一般裝飾上的：其他東西（建物、機器、鐵軌、柵欄門…）點下去會先開面板或小選單。
   const DEAD_TILES = ['soil', 'tree', 'weed', 'poop', 'debris', 'weedball', 'animal', 'deco'];
   const deadBugsAt = (g, mi, x, y) => ((g.S.bug261 && g.S.bug261.dead) || []).filter((d) => d && d.mi === mi && d.x === x && d.y === y).length;
-  const deadTileOk = (g, T) => !T || (DEAD_TILES.includes(T.t) && !(T.t === 'deco' && (T.id === 'rail' || !!((g.CFG.decos || {})[T.id] || {}).fenceGate)));
+  // 橡樹下有松露時也先不點：第一下會撿到松露，不是遺體（松露撿走之後再來）
+  const deadTileOk = (g, T) => !T || (!hasTruffle(T) && DEAD_TILES.includes(T.t) && !(T.t === 'deco' && (T.id === 'rail' || !!((g.CFG.decos || {})[T.id] || {}).fenceGate)));
 
   // 點完之後，地圖上的小選單（#pick53）如果跳出來了，那一定是我們這一下點出來的（每個週期開始時它是關著的，
   // 不然整個週期都暫停）。要處理乾淨，否則它會一直開著，讓之後每個週期都以為是玩家開的而暫停：
@@ -1999,6 +2021,33 @@
     for (const k in M.tiles) {
       const T = M.tiles[k];
       if (!T) continue;
+
+      // 橡樹下的松露：先撿，這棵樹其他的事（扶正）等撿完再說——點下去一定先變成撿松露
+      if (hasTruffle(T)) {
+        const cdt = cooldown.get(ck(k));
+        if (!CONFIG.autoPickTruffles || (cdt && cdt.until > now)) continue;
+        if (room >= 1) {
+          pickups.push([k, 'truffle']);
+          room -= 1;
+        } else {
+          blockedPick = true;
+        }
+        continue;
+      }
+
+      // 菇菇室：有可以收的菇就收（整間一次收，所以要放得下全部）；其他建築這裡都不碰
+      if (T.t === 'building') {
+        const mr = mushroomsReady(T, CFG);
+        const cdr = cooldown.get(ck(k));
+        if (!CONFIG.autoCollectMushrooms || !mr.bags || (cdr && cdr.until > now)) continue;
+        if (mr.qty <= room) {
+          pickups.push([k, 'mushroom']);
+          room -= mr.qty;
+        } else {
+          blockedPick = true;
+        }
+        continue;
+      }
 
       // 被風吹歪的裝飾、倒下的柵欄：點一下就扶正（免費）。歪掉的裝飾會失去功能（例如儲水、防風），所以值得扶。
       // 用「澆水」工具點：遊戲在處理澆水之前就先扶正了，不會用到水；而「收成」工具點裝飾時，
@@ -2331,7 +2380,7 @@
     // 目前的工具還有事做就繼續用，做完才換，避免每個週期都來回切換；
     // 要換時優先順序是抓蟲 > 播種收成魚池 > 撿東西雜物 > 澆水。
     if (blockedBag || (blockedPick && !shelf)) {
-      hints.push('倉庫沒空位，暫停收地上的東西、果樹、魚、機器成品、蜂蜜、肉用動物');
+      hints.push('倉庫沒空位，暫停收地上的東西、果樹、魚、機器成品、蜂蜜、肉用動物、菇、松露');
       if (CONFIG.autoSell) wantSell = true; // 賣掉設定的作物騰出空間
     }
     // 撿糞便、收動物產物、採果樹、收機器、撿雜物都用「收成」工具（hand）：實測用「播種」工具點動物格子不會收；
@@ -2405,6 +2454,7 @@
         taps: (H0 && H0.pestTaps) || 0,
         stack: (T0 && T0.stack) || 0,
         honey: 0,
+        mushrooms: 0,
         prog: (T0 && T0.prog) || 0,
         poolSig: '',
         dead: 0,
@@ -2445,6 +2495,12 @@
         if (!CONFIG.autoCollectHoney || !isHive(T0, CFG) || honeyStored(T0) <= 0) continue;
         before.honey = honeyStored(T0);
       }
+      // 菇菇室：現在確實還有可以收的菇（沒有的話會開出面板）；松露：現在確實還在那棵橡樹下
+      if (kind === 'mushroom') {
+        before.mushrooms = mushroomsReady(T0, CFG).bags;
+        if (!before.mushrooms) continue;
+      }
+      if (kind === 'truffle' && !hasTruffle(T0)) continue;
       // 肉用動物：只有「確實長大了的肉用動物」才出貨；還沒長大的是餵食階段，點下去不是收成
       if (kind === 'meat') {
         const A = T0 && T0.t === 'animal' ? CFG.animals[T0.id] : null;
@@ -2502,6 +2558,8 @@
       else if (kind === 'poop') ok = !T || T.t !== 'poop';
       else if (kind === 'product') ok = !T || (T.stack || 0) < before.stack;
       else if (kind === 'honey') ok = !!T && isHive(T, CFG) && honeyStored(T) < before.honey;
+      else if (kind === 'mushroom') ok = mushroomsReady(T, CFG).bags < before.mushrooms;
+      else if (kind === 'truffle') ok = !hasTruffle(T);
       else if (kind === 'meat') ok = !T || T.t !== 'animal';
       else if (kind === 'tree') ok = !!T && T.t === 'tree' && (T.prog || 0) < before.prog;
       else if (kind === 'feed') ok = !!T && T.t === 'animal' && (T.timer || 0) > 0;
@@ -2538,6 +2596,10 @@
           stats.specimen += before.dead; // 同一格的遺體一次全部做成標本
         } else if (kind === 'honey') {
           stats.honey += 1;
+        } else if (kind === 'mushroom') {
+          stats.mushroom += 1;
+        } else if (kind === 'truffle') {
+          stats.truffle += 1;
         } else if (kind === 'meat') {
           stats.meat += 1;
         } else if (kind === 'tree') {
@@ -3162,7 +3224,7 @@
         '果樹 ' + stats.fruit + '｜魚池 ' + stats.fish + '｜機器 ' + stats.machine + '｜雜物 ' + stats.clean +
           '｜餵食 ' + stats.feed
       );
-      lines.push('蜂蜜 ' + stats.honey + '｜出貨 ' + stats.meat + '｜換耗材 ' + stats.parts + '｜寵物飼料 ' + stats.petFood + '｜施肥 ' + stats.fert + '｜抓老鼠 ' + stats.rat + '｜梳毛 ' + stats.groom + '｜趕天敵 ' + stats.chase + '｜救護 ' + stats.rescue + '｜倒垃圾 ' + stats.dump + '｜昆蟲 ' + stats.bug + '｜放生 ' + stats.bugFree + '｜標本 ' + stats.specimen);
+      lines.push('蜂蜜 ' + stats.honey + '｜出貨 ' + stats.meat + '｜換耗材 ' + stats.parts + '｜寵物飼料 ' + stats.petFood + '｜施肥 ' + stats.fert + '｜抓老鼠 ' + stats.rat + '｜梳毛 ' + stats.groom + '｜趕天敵 ' + stats.chase + '｜救護 ' + stats.rescue + '｜倒垃圾 ' + stats.dump + '｜昆蟲 ' + stats.bug + '｜放生 ' + stats.bugFree + '｜標本 ' + stats.specimen + '｜收菇 ' + stats.mushroom + '｜松露 ' + stats.truffle);
       if (islandLine) lines.push(islandLine);
       // 上一次真的做成事的時間：數字不動、又一直很久以前，就是停住了，看下一行的原因
       lines.push(lastActionAt ? '上次動作：' + fmtSec((Date.now() - lastActionAt) / 1000) + '前' : '開啟後還沒做成任何事');
@@ -3271,6 +3333,7 @@
     };
     const trees = { total: 0, ripe: 0, pest: 0 };
     const hives = { total: 0, withHoney: 0, jars: 0 }; // 蜂箱：有幾個、幾個存著蜂蜜、共幾罐
+    const mushrooms = { rooms: 0, ready: 0, empty: 0, truffles: 0 }; // 菇菇室：有幾間、幾間有菇可收、幾間空著；橡樹下有幾顆松露
     const machines = {}; // 機器代號 → { total, working, output（有成品等著收的台數）}
     // 動物：餓了幾隻、需要多少飼料、倉庫有多少；長大待出貨的肉用動物；產物型剩幾輪壽命
     const animals = { total: 0, hungry: 0, producersWithProduct: 0, meatReadyToShip: 0, lastCycles: 0, feedNeed: {}, feedStock: {} };
@@ -3285,6 +3348,12 @@
         trees.total += 1;
         if (treeReady(T, CFG)) trees.ripe += 1;
         if (T.pest) trees.pest += 1;
+      }
+      if (hasTruffle(T)) mushrooms.truffles += 1;
+      if (T && T.t === 'building' && T.id === 'mushroom_room') {
+        mushrooms.rooms += 1;
+        if (mushroomsReady(T, CFG).bags) mushrooms.ready += 1;
+        if (!((T.mr271 && T.mr271.bags) || []).length) mushrooms.empty += 1;
       }
       if (isHive(T, CFG)) {
         const jars = honeyStored(T);
@@ -3365,6 +3434,7 @@
       trees,
       pools,
       hives,
+      mushrooms,
       machines,
       animals,
       autoBuyFeedSetting: !!(S.settings && S.settings.autoBuyFeed),
@@ -3679,11 +3749,13 @@
       bool('autoDumpTrash', '垃圾車來時自動倒垃圾', '飛天垃圾車／資源回收車每天 16:00 起輪流停在每座島（3 座以上每座約 10 分鐘），停著時用「收成」工具點垃圾站倒垃圾：一般垃圾每袋 5 金幣、污水每 100 滴 1 金幣、資源回收每袋 +5。沒人倒的話 3 天（或滿了 1 天）後車子派機器人代收，費用 ×3、回收也改收費。全島輪流時會切到車停的那座島。注意：16:00 時遊戲分頁要開著、在前景。'),
       num('minCoinsAfterDumpTrash', '倒垃圾後至少保留金幣', '倒完垃圾金幣要還有這麼多才倒（回收獎勵比垃圾費多時不受限）。', 0, 10000000, '金幣'),
     ]],
-    ['果樹、魚池、蜂箱、機器', [
+    ['果樹、魚池、蜂箱、菇菇室、機器', [
       bool('autoHarvestTrees', '採果樹', '果樹結果了自動採收（倉庫放得下才收）。'),
       bool('autoHarvestFish', '收魚', '魚池裡長成的魚自動收成（倉庫放得下才收；不會補魚苗）。'),
       bool('autoFeedFish', '餵魚', '魚餓了就餵，只用倉庫現有的飼料，不夠就不餵、不自動買（預設關閉）。'),
       bool('autoCollectHoney', '收蜂蜜', '蜂箱裡存的蜂蜜自動收進倉庫（倉庫放得下才收；只點有蜂蜜的蜂箱）。'),
+      bool('autoCollectMushrooms', '收菇菇室的菇', '菇菇室裡的菇可以收了就自動收，整間一次收進倉庫（放得下才收）。不會自動賣掉。菇菇包每包出 3 次菇就沒了，要自己再放：輔助不買菇菇包、不擴充。'),
+      bool('autoPickTruffles', '撿松露', '10 月到隔年 2 月，橡樹下偶爾會冒出松露，3 天沒撿就消失。自動撿進倉庫（放得下才撿），不會自動賣掉。'),
       bool('autoCollectMachines', '收機器成品', '機器做好的成品自動收進倉庫（倉庫放得下才收）。'),
       bool('autoCompost', '堆肥桶自動投料', '堆肥桶有空位、倉庫的便便（每批 4）與雜草（每批 2）夠一批就自動投料，一次投到放滿；可以有很多個堆肥桶、每座島都行。原料是免費的，做好的有機肥由上面的「收機器成品」收。和下面的「機器自動投料」無關。'),
       num('compostKeepRounds', '賣雜草時為堆肥保留幾輪', '倉庫賣雜草時，留下「把所有堆肥桶各放滿這麼多輪」要用的雜草（每批 2 株；一台 Lv5 堆肥桶放滿一輪要 10 株、三台就是 30 株）。0＝不保留、雜草全賣。便便本來就不賣（賣價 0），不需要保留。沒開堆肥或沒有堆肥桶時不保留。', 0, 10, '輪'),

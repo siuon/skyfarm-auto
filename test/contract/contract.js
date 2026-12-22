@@ -357,6 +357,24 @@ module.exports = {
       ],
     },
     {
+      name: '菇菇室（2.71 起）：有可以收的菇時點一下整間一次收（每包 perFlush 朵），沒有才開面板；收完那一包 ready 變回 false',
+      game: [
+        "const isMR271 = T => !!T && T.t === 'building' && T.id === 'mushroom_room';",
+        'if (R.bags.some(b => b.ready)){ harvestMr271(mi, k, afterAction); return; }',
+        'ready = R.bags.filter(b => b.ready && MU271.bags[b.id]);',
+        'goods[B.item] = (goods[B.item] || 0) + (B.perFlush || 1);',
+        'b.n++; b.ready = false;',
+      ],
+    },
+    {
+      name: '松露（2.71 起）：在橡樹格的 T.tf271；除了移除、收回、搬移、建設，任何工具點那棵橡樹都先撿松露（1 顆），不做別的',
+      game: [
+        "const isOak271 = T => !!T && T.t === 'deco' && T.id === 'oak';",
+        "if (isOak271(T) && T.tf271 && !['remove', 'store', 'move', 'build'].includes(tool) && !RT.mv){ const { cx, cy } = center(x, y); pickTruf271(M, k, T, cx, cy); return; }",
+        'deliver([{ id, qty: 1 }], cx, cy, () => { delete T.tf271;',
+      ],
+    },
+    {
       name: '長大了的肉用動物：點一下 1 份肉進倉庫、動物消失；長大判斷是 stage >= growStages',
       game: [
         'const isAdult = (T,A) => T.stage >= A.growStages;',

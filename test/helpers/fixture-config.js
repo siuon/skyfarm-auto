@@ -88,6 +88,14 @@ function makeCfg() {
         df_e: { name: '彩裳蜻蜓', group: 'dragonfly', rarity: 'epic' }, odd: { name: '沒寫稀有度', group: 'rhino' },
       },
     },
+    // 菇菇室的菇菇包（官方 mushrooms271：每次出菇收 perFlush 朵，出 flushes 次就沒了）
+    mushrooms271: {
+      waterPerFlush: 2,
+      bags: {
+        mbag_shiitake: { name: '香菇包', cost: 30, flushSeconds: 5400, perFlush: 2, flushes: 3, item: 'shiitake' },
+        mbag_button: { name: '洋菇包', cost: 20, flushSeconds: 3600, perFlush: 3, flushes: 3, item: 'button_mushroom' },
+      },
+    },
     // 機器人與耗材（結構同官方設定；數字與官方一致，方便對照）
     buildings: {
       robot_charger: { name: '機器人充電站', size: [1, 1], serves: 'feed' },
@@ -95,6 +103,7 @@ function makeCfg() {
       heavy_charger: { name: '重型充電樁', size: [1, 1], serves: 'mine' },
       sweeper_dock: { name: '掃地機器人基座', size: [1, 1], serves: 'sweep' },
       trash_station: { name: '垃圾站', size: [1, 1] },
+      mushroom_room: { name: '菇菇室', size: [1, 1] },
     },
     robots: {
       kinds: {
@@ -148,6 +157,9 @@ function makeCfg() {
       part_blade: { name: '鏟刃', category: 'part' },
       organic_fert: { name: '有機肥', category: 'material', sellPrice: 5 },
       orange: { name: '柳丁', category: 'fruit', sellPrice: 40 },
+      shiitake: { name: '香菇', category: 'crop', sellPrice: 14 },
+      button_mushroom: { name: '洋菇', category: 'crop', sellPrice: 8 },
+      truffle: { name: '松露', category: 'crop', sellPrice: 400 },
       tilapia: { name: '吳郭魚', category: 'fish', sellPrice: 25 },
       honey_wild: { name: '野蜂蜜', category: 'honey', sellPrice: 20 },
       honey_rose: { name: '玫瑰蜜', category: 'honey', sellPrice: 40 },

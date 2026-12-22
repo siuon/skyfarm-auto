@@ -211,6 +211,20 @@ test('設定 ui：種子列有「作物」分頁，作物分類（穀物…）�
   assert.deepEqual(Object.keys(CFG.crops).filter((id) => CFG.crops[id].vine).sort(), [...vines].sort(), 'vine 記號和「爬藤」分頁列的一致');
 });
 
+test('設定 mushrooms271、truffle271：菇菇包有每次收幾朵、收成的品項存在；松露的品項存在；菇菇室是建築、橡樹是裝飾', () => {
+  const bags = Object.entries((CFG.mushrooms271 || {}).bags || {});
+  assert.ok(bags.length > 0, '至少有一種菇菇包');
+  for (const [id, b] of bags) {
+    assert.ok(isNum(b.perFlush) && b.perFlush >= 1, id + '.perFlush（輔助用它算倉庫放不放得下）');
+    assert.ok(CFG.items[b.item], id + ' 收成的品項要存在：' + b.item);
+    assert.ok(!CFG.crops[b.item], b.item + ' 不是田裡的作物（所以不會被選成設定作物、不會自動賣）');
+  }
+  assert.ok(CFG.buildings.mushroom_room, '菇菇室的代號是 mushroom_room');
+  assert.ok(CFG.items[CFG.truffle271.item || 'truffle'], '松露是倉庫物品');
+  assert.ok(isNum(CFG.truffle271.expireDays) && CFG.truffle271.expireDays >= 1);
+  assert.ok(CFG.decos.oak, '橡樹是裝飾 oak');
+});
+
 test('設定 rats：9 級起、倉庫與垃圾站各有老鼠上限、點老鼠 3 下抓 1 隻（腳本點畫面上的老鼠）', () => {
   const R = CFG.rats;
   assert.ok(R && isNum(R.startLevel) && R.startLevel >= 1, '老鼠從幾級開始');

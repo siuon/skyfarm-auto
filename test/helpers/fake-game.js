@@ -574,6 +574,27 @@ function attachWorld(env, o = {}) {
     world.acts.push({ k, cur: S.cur, tool: S.sel.tool, care: S.sel.care, none49: S.sel.none49, type: T && T.t, id: T && T.id });
     if (doc.body.classList.contains('ui-hide')) return;
     if (world.expand) { world.expandTaps += 1; return; } // 擴地模式：點地圖一律當成「點虛線區塊擴地」，已有的格子什麼都不會發生
+    // 橡樹下的松露（官方 act271c，包在最外層）：除了移除、收回、搬移、建設，任何工具點下去都先撿松露，不做別的
+    if (T && T.t === 'deco' && T.id === 'oak' && T.tf271 && !['remove', 'store', 'move', 'build'].includes(S.sel.tool)) {
+      if (!o.truffleBroken) deliver([{ id: 'truffle', qty: 1 }], () => { delete T.tf271; });
+      if (world.afterAct) world.afterAct(k);
+      return;
+    }
+    // 菇菇室（官方 act271b）：有可以收的就整間一次收，沒有就開面板（面板上有會花錢的「放菇菇包」「擴充」）
+    if (T && T.t === 'building' && T.id === 'mushroom_room' && !['remove', 'store', 'move'].includes(S.sel.tool)) {
+      const defs = CFG.mushrooms271.bags, R = T.mr271 || (T.mr271 = { cap: 0, bags: [] }), rd = R.bags.filter((b) => b.ready && defs[b.id]);
+      if (!rd.length) { world.mushroomPanels = (world.mushroomPanels || 0) + 1; modal.hidden = false; modalTitle.textContent = '菇菇室'; }
+      else if (!o.mushroomBroken) {
+        const goods = {};
+        for (const b of rd) goods[defs[b.id].item] = (goods[defs[b.id].item] || 0) + defs[b.id].perFlush;
+        deliver(Object.entries(goods).map(([id, qty]) => ({ id, qty })), () => {
+          for (const b of rd) { b.n += 1; b.ready = false; b.prog = 0; }
+          R.bags = R.bags.filter((b) => b.n < defs[b.id].flushes);
+        });
+      }
+      if (world.afterAct) world.afterAct(k);
+      return;
+    }
     if (T && T.t === 'animal') {
       const ag = RT.agents[S.cur + ':' + k];
       const near = !ag || Math.hypot(ag.x - x, ag.y - y) <= 0.55;
