@@ -4,7 +4,8 @@
  *
  * 官方沒有給玩家看的更新公告，但網頁原始碼裡每一段改動都有標版本與標題的註解：
  *   /* ===== 196. v2.72.7 沿邊柵欄擋機器人…（大標題）   /* ---------- 二、視窗變窄（小標題）
- * 所以做法是：新版有、舊版沒有的標題＝這次的更新項目；再加上 game-config.json 新增／移除的東西與價格變動。
+ * 改既有功能時不一定有標題，只在程式旁邊寫一行「// v2.72.16：…」（2.72.17 就是這樣），所以標了版本的單行註解也要列。
+ * 所以做法是：新版有、舊版沒有的標題與單行註解＝這次的更新項目；再加上 game-config.json 新增／移除的東西與價格變動。
  * 舊版＝ .cache/baseline/（npm run record-version 通過時留下的那一版）。沒有舊版可比（例如剛換電腦）時，
  * 改列「標題的版本號比測試對應的版號新」之後的所有標題，並說明沒有比對設定。
  *
@@ -45,6 +46,17 @@ function headings(html) {
   return out;
 }
 
+// 標了版本的單行註解（改既有功能時官方只寫這種）：[{ raw, title, version }]
+function notes(html) {
+  const out = [];
+  for (const line of String(html).split('\n')) {
+    const m = /^\s*\/\/\s*(.+)$/.exec(line);
+    const v = m && /v(\d+)\.(\d+)\.(\d+)/.exec(m[1]);
+    if (v) out.push({ raw: m[1].trim(), title: titleOf(m[1]), version: [+v[1], +v[2], +v[3]] });
+  }
+  return out;
+}
+
 const verOf = (s) => (/^(\d+)\.(\d+)\.(\d+)/.exec(String(s)) || [0, 0, 0, 0]).slice(1).map(Number);
 const cmpVer = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 
@@ -57,6 +69,12 @@ function newHeadings(newHtml, oldHtml, recordedVersion) {
   const base = verOf(recordedVersion);
   const i = all.findIndex((h) => h.level === 1 && h.version && cmpVer(h.version, base) > 0); // 官方把新的改動接在檔案後面
   return i < 0 ? [] : all.slice(i);
+}
+
+function newNotes(newHtml, oldHtml, recordedVersion) {
+  const base = verOf(recordedVersion);
+  const seen = oldHtml ? new Set(notes(oldHtml).map((n) => n.raw)) : null;
+  return notes(newHtml).filter((n) => n.title && (seen ? !seen.has(n.raw) : cmpVer(n.version, base) > 0));
 }
 
 // 設定檔：新增／移除的項目（有 name 的）、商店價與售價的變動、新增的整塊設定
@@ -90,6 +108,8 @@ function configChanges(oldCfg, newCfg) {
 // 回傳要印出來的每一行
 function changeLines({ newHtml, oldHtml, newCfg, oldCfg, recordedVersion }) {
   const rows = newHeadings(newHtml, oldHtml, recordedVersion).map((h) => (h.level === 1 ? '■ ' : '    - ') + h.title);
+  const small = newNotes(newHtml, oldHtml, recordedVersion);
+  if (small.length) rows.push('■ 改既有功能（程式旁的單行註解）', ...small.map((n) => '    - ' + n.title));
   const lines = rows.slice(0, MAX_ROWS);
   if (rows.length > MAX_ROWS) lines.push('（還有 ' + (rows.length - MAX_ROWS) + ' 項沒列出）');
   if (!rows.length) lines.push('（原始碼裡沒有新的改動標題，可能只改了既有程式或圖片）');

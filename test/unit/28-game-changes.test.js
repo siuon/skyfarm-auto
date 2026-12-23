@@ -28,6 +28,16 @@ test('沒有上一版：從第一個「版本比測試對應的新」的大標�
   assert.match(same[0], /沒有新的改動標題/, '2.72.10 比 2.72.7 新（數字比大小，不是字串比）');
 });
 
+test('改既有功能只寫單行註解（2.72.17）：標了版本的要列出來；沒標版本、舊版就有的、夾在程式後面的不列', () => {
+  const old = OLD + '\n// v2.72.6：舊的說明';
+  const now = old + '\n' + ['    // v2.72.16：連續模式滑過去收成 → 略過', '// 兩台互相擋住（v2.72.15，玩家「跳探戈」）', '// 沒有版本的說明', 'code(); // v2.72.16 夾在後面'].join('\n');
+  const want = ['■ 改既有功能（程式旁的單行註解）', '    - v2.72.16：連續模式滑過去收成 → 略過', '    - 兩台互相擋住（v2.72.15，玩家「跳探戈」）'];
+  assert.deepEqual(changeLines({ newHtml: now, oldHtml: old, newCfg: {}, oldCfg: {}, recordedVersion: '2.72.6-abc' }), want);
+  const L = changeLines({ newHtml: now, oldHtml: null, newCfg: {}, oldCfg: null, recordedVersion: '2.72.15-abc' });
+  assert.deepEqual(L.slice(0, 2), want.slice(0, 2), '沒有上一版可比：只列版本比測試對應的新');
+  assert.match(L[2], /沒有上一版可以比對/);
+});
+
 test('設定檔：新增／移除的項目、價格、商店價、整塊設定', () => {
   const a = { items: { x: { name: '甲', sellPrice: 1 }, y: { name: '乙' } }, feedShop: { x: 2, y: 3 }, gone: {} };
   const b = { items: { x: { name: '甲', sellPrice: 5 }, z: { name: '丙' } }, feedShop: { x: 4, z: 1 }, v2727: {} };
