@@ -479,7 +479,10 @@ function attachWorld(env, o = {}) {
     if (T && T.t === 'soil') {
       if (T.crop) {
         const C = CFG.crops[T.crop.id];
-        if (!T.crop.wither && T.crop.prog >= C.growSeconds) deliver([{ id: T.crop.org ? 'org_' + T.crop.id : T.crop.id, qty: C.yield }], () => { T.crop = null; });
+        if (!T.crop.wither && T.crop.prog >= C.growSeconds) deliver([{ id: T.crop.org ? 'org_' + T.crop.id : T.crop.id, qty: C.yield }], () => {
+          T.crop = null;
+          if (T.bf) { const left = T.bf.filter((b) => b.st === 'adult'); world.bfLost = (world.bfLost || 0) + T.bf.length - left.length; T.bf = left; } // 作物沒了，卵、幼蟲、蛹跟著消失
+        });
         return;
       }
       if (tool === 'seed' && !T.flower) {

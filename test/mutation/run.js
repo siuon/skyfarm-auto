@@ -3,12 +3,14 @@
  * 突變檢查：假遊戲與斷言都是我寫的，測試全綠不代表測得夠好。
  * 這裡把腳本的「關鍵安全判斷」逐一改壞（突變），每一個突變都必須讓單元測試變紅；
  * 沒有變紅的突變＝測試有漏洞（存活者），整個檢查會失敗。
- * 用法：npm run mutation        （約需 1～2 分鐘）
+ * 同時跑好幾個（只用約四分之三的核心），中間穿插「沒有改壞」的對照組：對照組要是紅的，表示是環境的問題
+ * （例如電腦太忙逾時），那一輪的「已抓到」不可信，整個檢查算失敗。
+ * 用法：npm run mutation
  */
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
+const { spawn } = require('node:child_process');
 
 const ROOT = path.join(__dirname, '..', '..');
 const SCRIPT = path.join(ROOT, 'skyfarm-auto.js');
@@ -16,6 +18,20 @@ const src = fs.readFileSync(SCRIPT, 'utf8');
 
 // [名稱, 要找的原文（必須剛好出現一次）, 改成什麼]
 const MUTATIONS = [
+  ['蝴蝶：預設照收', "keepButterflies: true,", "keepButterflies: false,"],
+  ['蝴蝶：開關不看', "if (!CONFIG.keepButterflies || !isRipe", "if (!isRipe"],
+  ['蝴蝶：成蝶也算還沒長大（永遠不收）', "(b) => b && b.st !== 'adult'", "(b) => b"],
+  ['蝴蝶：快枯萎又沒水還是等', "return canWater || T.m > 0 || (T.dry || 0) < limit * 0.75;", "return true;"],
+  ['蝴蝶：有水可澆也不等', "return canWater || T.m > 0 ||", "return T.m > 0 ||"],
+  ['蝴蝶：土還濕的也不等', "return canWater || T.m > 0 ||", "return canWater ||"],
+  ['蝴蝶：等的時候不澆水', "if (canWater && !(cdb && cdb.until > now)) wantWater(k, T, false);", ""],
+  ['蝴蝶：澆水失敗不退避', "if (canWater && !(cdb && cdb.until > now)) wantWater", "if (canWater) wantWater"],
+  ['蝴蝶：沒有水也排澆水', "if (canWater && !(cdb && cdb.until > now)) wantWater", "if (!(cdb && cdb.until > now)) wantWater"],
+  ['蝴蝶：不收的其他作物也拿來等', "(T.crop.id === targetCrop.id || CONFIG.handleOtherCrops || CONFIG.harvestOtherCrops) &&\n        holdForButterflies", "holdForButterflies"],
+  ['蝴蝶：不收其他作物的等待（照收）', "(T.crop.id === targetCrop.id || CONFIG.handleOtherCrops || CONFIG.harvestOtherCrops) &&\n        holdForButterflies", "(T.crop.id === targetCrop.id || CONFIG.handleOtherCrops) &&\n        holdForButterflies"],
+  ['蝴蝶：自動收成關掉也說先不收', "CONFIG.autoHarvest &&\n        (T.crop.id === targetCrop.id", "(T.crop.id === targetCrop.id"],
+  ['蝴蝶：點之前不再確認', "if (kind === 'harvest' && holdForButterflies(T0, CFG, CONFIG.autoWater && S.player.water >= tapCost)) continue;", ""],
+  ['蝴蝶：狀態不說為什麼沒收', "if (bfHeld > 0) hints.push", "if (false) hints.push"],
   ['只接受真實按鍵（isTrusted）被拿掉', "if (!e.isTrusted || e.repeat) return;", 'if (e.repeat) return;'],
   ['只按批次賣出確認（.bs259）被放寬成任何 #ask47y', "'#ask47 .bs259 #ask47y'", "'#ask47y'"],
   ['地圖小選單開著時不再暫停', "setStatus('有選單開啟，暫停中');\n      return;", "setStatus('有選單開啟，暫停中');"],
@@ -404,27 +420,54 @@ const survivors = [];
 const errors = [];
 const t0 = Date.now();
 
-for (const [i, [name, find, replace]] of MUTATIONS.entries()) {
+const CORES = Math.max(1, Math.floor(os.availableParallelism() * 0.75));
+const JOBS = Math.max(1, Math.min(8, Math.floor(CORES / 3)));
+const CONTROL_EVERY = 50;
+const files = fs.readdirSync(path.join(ROOT, 'test', 'unit')).filter((f) => f.endsWith('.test.js')).map((f) => 'test/unit/' + f);
+
+// 用改過的腳本跑全部單元測試，回傳是不是全綠
+function testsPass(text, tag) {
+  const file = path.join(os.tmpdir(), 'skyfarm-mutant-' + process.pid + '-' + tag + '.js');
+  fs.writeFileSync(file, text);
+  return new Promise((resolve, reject) => {
+    const p = spawn(process.execPath, ['--test', '--test-timeout=20000', '--test-concurrency=' + Math.max(1, Math.floor(CORES / JOBS)), ...files], {
+      cwd: ROOT, env: { ...process.env, SKYFARM_SCRIPT: file }, stdio: 'ignore', timeout: 120000,
+    });
+    p.on('error', reject);
+    p.on('exit', (code) => { fs.rmSync(file, { force: true }); resolve(code === 0); });
+  });
+}
+
+async function one(i) {
+  const [name, find, replace] = MUTATIONS[i];
   const n = countOf(src, find);
   if (n !== 1) {
     errors.push(name + '：要找的原文出現 ' + n + ' 次（必須剛好 1 次），腳本改過的話請更新這份清單');
-    continue;
+    return;
   }
-  const file = path.join(os.tmpdir(), 'skyfarm-mutant-' + process.pid + '-' + i + '.js');
-  fs.writeFileSync(file, src.replace(find, () => replace));
-  const r = spawnSync(process.execPath, ['--test', '--test-timeout=20000', 'test/unit/*.test.js'], {
-    cwd: ROOT,
-    env: { ...process.env, SKYFARM_SCRIPT: file },
-    encoding: 'utf8',
-    timeout: 120000,
-  });
-  fs.rmSync(file, { force: true });
-  const killed = r.status !== 0;
+  const killed = !(await testsPass(src.replace(find, () => replace), i));
   console.log((killed ? '  已抓到  ' : '  存活！  ') + String(i + 1).padStart(2) + '. ' + name);
   if (!killed) survivors.push(name);
 }
+
+async function main() {
+let badControls = 0;
+const control = async (tag) => { if (!(await testsPass(src, 'control-' + tag))) { badControls += 1; console.log('  對照組紅了！'); } };
+await control('first');
+if (badControls) { console.error('還沒改壞就有測試沒過：先讓單元測試全綠'); process.exit(1); }
+let next = 0;
+await Promise.all(Array.from({ length: JOBS }, async () => {
+  while (next < MUTATIONS.length) {
+    const i = next++;
+    if (i % CONTROL_EVERY === CONTROL_EVERY - 1) await control(i);
+    await one(i);
+  }
+}));
+if (badControls) errors.push('對照組有 ' + badControls + ' 次沒過：環境有問題，這次結果不可信');
 
 console.log('\n突變 ' + MUTATIONS.length + ' 個，抓到 ' + (MUTATIONS.length - survivors.length - errors.length) + ' 個，存活 ' + survivors.length + ' 個，原文對不上 ' + errors.length + ' 個（' + Math.round((Date.now() - t0) / 1000) + ' 秒）');
 if (errors.length) console.error('原文對不上：\n  ' + errors.join('\n  '));
 if (survivors.length) console.error('測試有漏洞（這些突變沒有讓任何測試變紅）：\n  ' + survivors.join('\n  '));
 process.exit(survivors.length || errors.length ? 1 : 0);
+}
+main().catch((e) => { console.error(e); process.exit(1); });

@@ -375,11 +375,22 @@ module.exports = {
       ],
     },
     {
-      name: '長大了的肉用動物：點一下 1 份肉進倉庫、動物消失；長大判斷是 stage >= growStages',
+      name: '蝴蝶：T.bf 的 st 不是 adult 就是卵／幼蟲／蛹；寄主作物沒了或枯萎就消失；乾太久會枯萎（成熟的也會）；只有收成工具會先問',
+      game: [
+        "const young = (T.bf || []).filter(b => b.st !== 'adult');",
+        "if (T.t === 'soil' && T.crop && !T.crop.wither) return T.crop.id; return null; }",
+        "T.bf = T.bf.filter(b => b.st === 'adult' || hostOk40(T, b.sp));",
+        'if (T.m <= 0 && T.dry >= R.droughtWitherSeconds) T.crop.wither = true;',
+        "if (S.sel.tool === 'hand' && T && T.t === 'soil' && T.crop && !T.crop.wither",
+      ],
+    },
+    {
+      name: '長大了的肉用動物：點一下 1 份肉（有星星的偶爾 2 份）進倉庫、動物消失；長大判斷是 stage >= growStages',
       game: [
         'const isAdult = (T,A) => T.stage >= A.growStages;',
         "if (A.type === 'meat' && isAdult(T,A)){",
-        'deliver([{ id: A.productItem, qty: 1 }], cx, cy, () => { if (M.tiles[k] === T) delete M.tiles[k];',
+        'const qty = RT.meat272i === A.productItem ? 2 : 1;',
+        'deliver([{ id: A.productItem, qty }], cx, cy, () => { if (M.tiles[k] === T) delete M.tiles[k];',
         'R.meatAdultLifespanSeconds',
       ],
     },

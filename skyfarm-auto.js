@@ -3,7 +3,7 @@
  *
  * 由 Tampermonkey 透過 @require 載入（設定見 skyfarm-auto.loader.user.js）。
  *
- * 功能（0.35.0）：
+ * 功能（0.36.0）：
  *   - Alt+Shift+S：跳出輸入框，輸入「這次要自動種植的作物」（中文名稱或代號皆可）
  *   - Alt+Shift+A：開啟／關閉自動功能（每次載入頁面一律預設 OFF，不會記住 ON）；
  *                  還沒設定作物就按開啟時，會先跳出輸入框，確認後才開始
@@ -105,6 +105,8 @@
  *          飼育箱裡的遺體也撿：打開飼育箱面板、點箱子裡翻肚的那隻、關掉面板。
  *      19. 菇菇室有可以收的菇 → 用收成工具點一下，整間一次收（CONFIG.autoCollectMushrooms，預設開）；沒有可以收的絕不點（會開出面板）。
  *          不放菇菇包、不擴充（要花錢）。橡樹下冒出松露 → 點橡樹撿起來（CONFIG.autoPickTruffles，預設開；3 天沒撿會消失）。都不會自動賣掉。
+ *      20. 成熟的作物上有蝴蝶的卵、幼蟲或蛹 → 先不收（CONFIG.keepButterflies，預設開；收了牠們會一起消失），等牠們變成蝴蝶再收，大約 7 天。
+ *          等的時候照樣澆水：作物乾 4 小時會枯萎，枯萎了牠們一樣會消失。快枯萎、又沒有雨水可以澆時就照常收。
  *          腳本不會主動去找野外的昆蟲來抓。點老鼠、天敵時會避開島上放生的昆蟲（點到牠們遊戲會改開昆蟲面板）。
  *       遊戲 2.72 起小選單剛跳出來 350 毫秒內點不算：腳本點小選單按鈕前都先等過（popReady）。
  *       以下三項會用到你的資源，預設關閉，要用請改 CONFIG：
@@ -142,7 +144,7 @@
   'use strict';
 
   const NAME = 'SkyFarmAuto';
-  const VERSION = '0.35.0';
+  const VERSION = '0.36.0';
   const BADGE_ID = 'skyfarm-auto-badge';
   const PANEL_ID = 'skyfarm-auto-panel';
   const SETTINGS_PANEL_ID = 'skyfarm-auto-settings-panel';
@@ -161,6 +163,7 @@
     maxActionsPerTick: 3, // 每個週期最多收成／播種幾格（遊戲每次操作都會存檔，不宜一次太多）
 
     autoHarvest: true, // 成熟的作物自動收成
+    keepButterflies: true, // 成熟的作物上有蝴蝶的卵、幼蟲、蛹時先不收（收了牠們會一起消失），等變成蝴蝶再收（約 7 天）；等的時候照樣澆水
     autoPlant: true, // 空的田自動播種
     autoSell: true, // 倉庫快滿時自動開倉庫賣出
     autoPickPoop: true, // 地上的動物糞便自動點掉（收進倉庫；倉庫沒空位就暫停）
@@ -388,6 +391,15 @@
     const C = CFG.crops[T.crop.id];
     return !!C && T.crop.prog >= C.growSeconds;
   };
+
+  // 這格上還沒長成蝴蝶的有幾隻（卵、幼蟲、蛹）；成蝶不算，收成不會影響牠
+  const youngButterflies = (T) => (T && Array.isArray(T.bf) ? T.bf.filter((b) => b && b.st !== 'adult').length : 0);
+  // 成熟的作物要不要為了蝴蝶先不收。作物枯萎了牠們也會消失，所以已經乾到快枯萎、又沒辦法澆水時就不等了
+  function holdForButterflies(T, CFG, canWater) {
+    if (!CONFIG.keepButterflies || !isRipe(T, CFG) || !youngButterflies(T)) return false;
+    const limit = Number((CFG.rules || {}).droughtWitherSeconds) || 14400;
+    return canWater || T.m > 0 || (T.dry || 0) < limit * 0.75;
+  }
 
   // 會長蟲的「宿主」：田裡是作物（T.crop），果樹本身就是宿主
   const hostOf = (T) => (!T ? null : T.t === 'soil' ? T.crop : T.t === 'tree' ? T : null);
@@ -1993,6 +2005,7 @@
     const otherRipe = []; // 田裡其他種類、已經成熟的作物：[格子, 產量]（等其他東西都排好、算過剩餘空位再決定收不收）
     let otherBlocked = 0; // 其中因為倉庫空位不夠而先不收的格數
     let ripeBlocked = 0; // 成熟了、但倉庫放不下所以還沒收的作物格數
+    let bfHeld = 0; // 成熟了、但上面有還沒長大的蝴蝶所以先不收的格數
     let unaffordable = 0; // 空田、但金幣不夠買種子所以還沒種的格數
     let growing = 0; // 還在長的設定作物格數
     let minLeft = Infinity; // 其中最快還要幾秒成熟（照濕潤時的速度算，乾的會更久）
@@ -2214,6 +2227,19 @@
         continue;
       }
 
+      // 上面有蝴蝶的卵、幼蟲、蛹：先不收，但要繼續澆水（枯萎了牠們一樣會消失；其他種類的作物也澆）
+      if (
+        T.crop &&
+        CONFIG.autoHarvest &&
+        (T.crop.id === targetCrop.id || CONFIG.handleOtherCrops || CONFIG.harvestOtherCrops) &&
+        holdForButterflies(T, CFG, canWater)
+      ) {
+        bfHeld += 1;
+        const cdb = cooldown.get(ck(k));
+        if (canWater && !(cdb && cdb.until > now)) wantWater(k, T, false);
+        continue;
+      }
+
       if (T.crop && !CONFIG.handleOtherCrops && T.crop.id !== targetCrop.id) {
         // 其他種類的作物：不澆水、不賣；成熟了就收（先記下來，等其他東西都排好、算過剩餘空位再決定）
         if (CONFIG.autoHarvest && CONFIG.harvestOtherCrops && isRipe(T, CFG)) {
@@ -2280,6 +2306,7 @@
       hints.push(hungryUnfed + ' 隻動物餓了但飼料不夠（' + lack + '）');
     }
     if (ripeBlocked > 0 && !shelf) hints.push('倉庫放不下，' + ripeBlocked + ' 格成熟作物還沒收');
+    if (bfHeld > 0) hints.push(bfHeld + ' 格成熟作物上有還沒長大的蝴蝶，先不收');
     if (unaffordable > 0) {
       const need = seed.seedCost + CONFIG.minCoinsAfterPlant;
       const have = Math.floor(S.player.coins);
@@ -2467,6 +2494,8 @@
       if ((kind === 'pest' || kind === 'rescue') && (S.sel.tool !== 'care' || S.sel.care !== 'catch' || S.sel.none49)) break;
       // 救護：那格現在確實是還受著傷（至少還有 RESCUE_MIN_LEFT_MS）的動物
       if (kind === 'rescue' && !(T0 && T0.t === 'animal' && hurtLeftMs(T0) > RESCUE_MIN_LEFT_MS)) continue;
+      // 收成：點之前再看一次有沒有蝴蝶的卵、幼蟲、蛹（用播種工具收，遊戲不會先問）
+      if (kind === 'harvest' && holdForButterflies(T0, CFG, CONFIG.autoWater && S.player.water >= tapCost)) continue;
       // 播種工具的點擊（收成、播種、魚池）：分頁一定要在「作物」（設定爬藤時是「爬藤」）——停在設施、蝴蝶園分頁時，點地圖會被遊戲當成蓋設施、種寄主植物（會花錢）；
       // 播種時，選著的種子一定是設定的作物
       if ((kind === 'harvest' || kind === 'plant' || kind === 'pool') && (S.sel.tool !== 'seed' || !seedTabOk(S.sel, CFG))) break;
@@ -3327,7 +3356,7 @@
     if (!g) return { api: false, exposed: Object.keys(window).filter((k) => /^__farm/.test(k)).length };
     const { S, CFG } = g;
     const M = S.maps[S.cur];
-    const count = { soil: 0, empty: 0, growing: 0, growingDry: 0, ripe: 0, withered: 0, pest: 0 };
+    const count = { soil: 0, empty: 0, growing: 0, growingDry: 0, ripe: 0, withered: 0, pest: 0, butterflies: 0 };
     const ground = {
       poop: 0, animalsWithProduct: 0, meatAnimals: 0, weed: 0, weedball: 0, debris: 0, tiltedDeco: 0, fallenFence: 0,
     };
@@ -3388,6 +3417,7 @@
       if (!T || T.t !== 'soil') continue;
       count.soil += 1;
       if (T.crop && T.crop.pest) count.pest += 1;
+      if (T.crop && youngButterflies(T)) count.butterflies += 1; // 上面有還沒長大的蝴蝶
       if (!T.crop) count.empty += 1;
       else if (T.crop.wither) count.withered += 1;
       else if (isRipe(T, CFG)) count.ripe += 1;
@@ -3701,6 +3731,7 @@
     ]],
     ['收成與播種（設定的作物）', [
       bool('autoHarvest', '自動收成', '成熟的作物自動收成（倉庫放得下才收；放不下會先賣出騰空間）。'),
+      bool('keepButterflies', '有蝴蝶幼蟲的先不收', '成熟的作物上有蝴蝶的卵、幼蟲或蛹時先不收，等牠們變成蝴蝶再收（從卵算起約 7 天），等的時候照樣澆水。關閉＝照常收，牠們會一起消失。'),
       bool('autoPlant', '自動播種', '空的田自動種下你設定的作物（會花金幣買種子）。'),
       num('minCoinsAfterPlant', '播種後至少保留金幣', '播種後金幣要還有這麼多才播，避免把錢花光。0＝不保留。', 0, 10000000, '金幣'),
       bool('harvestOtherCrops', '也收其他作物', '田裡「不是設定作物」的作物，成熟了也收成（只收、不澆水、不賣）。空出來的田照常補種設定作物。'),
