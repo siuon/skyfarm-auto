@@ -211,14 +211,29 @@ module.exports = {
       game: [
         'for (const el of items) el.hidden = CGOF62[el.dataset.id] !== g;',
         "tray.querySelectorAll('.item').forEach(el => { const isT = !!CFG.trees[el.dataset.id]; el.hidden = tab === 'trees' ? !isT : isT; });",
-        "const g = b.dataset.cg62; if (g === curGroup62()) return; S.sel.cropGrp62 = g;",
+        "const g = b.dataset.cg62; if (g === subNow62()) return;",
+      ],
+    },
+    {
+      name: '種子列兩排（2.72.24 起）：第一排亮著的分頁有 groups 才有第二排，而且只放那個分頁的分類；蔬果、香草的 S.sel.seedTab 也記 crops；亮著的分頁、分類按鈕有 on；點分頁會回到上次的分類、點分類後要再點一次品項（none49）',
+      game: [
+        'const SEEDPAR = {}; for (const t of TTABS.seed || []) for (const g of t.groups || []) SEEDPAR[g] = t.id;',
+        "const seedTabOn = () => SEEDPAR[curGroup62()] || 'crops';",
+        "tabsBar(TTABS.seed, tab === 'crops' ? seedTabOn() : tab, seedTabPick);",
+        "else { S.sel.seedTab = 'crops'; S.sel.cropGrp62 = g;",
+        'if (t && t.groups){ const m = S.sel.seedGrp || {}; seedGroupPick(t.groups.includes(m[k]) ? m[k] : t.groups[0]); return; }',
+        "CGB62.innerHTML = P.groups.map(id => id === 'flower' ? FLG62 : CGLIST62.find(c => c.id === id))",
+        '<button data-tab="${c.id}" class="${c.id === cur ? \'on\' : \'\'}">',
+        '<button data-cg62="${c.id}" class="${c.id === g ? \'on\' : \'\'}">',
+        'seedGroupPick(g); S.sel.none49 = true; UIbuildTray(); updateHint(); });',
       ],
     },
     {
       name: '爬藤（2.71 起）只放在播種的「爬藤」分頁：哪些是爬藤看分頁設定的 ids（沒列才看 vine 記號）、分頁代號是 vines、作物分頁裡看不到、也沒有分類',
       game: [
         "const VINES271 = (((CFG.ui.trayTabs || {}).seed || []).find(t => t.id === 'vines') || {}).ids || Object.keys(CFG.crops).filter(id => CFG.crops[id].vine);",
-        "function pickVines271(){ S.sel.seedTab = 'vines';",
+        "seedKeep(); S.sel.seedTab = k;",
+        "else if (k === 'vines'){ if (!isVine271(S.sel.seed)) S.sel.seed = firstVine271(); }",
         'for (const el of items) el.hidden = !VINE271.has(el.dataset.id);',
         "tray.querySelectorAll('.item').forEach(el => { if (VINE271.has(el.dataset.id)) el.hidden = true; });",
         'for (const id of VINE271) delete CGOF62[id]; }',
@@ -226,7 +241,7 @@ module.exports = {
     },
     {
       name: '新作物的「連點防誤選」（2.71 起）只擋真人的點擊（isTrusted），輔助點選項列不受影響',
-      game: ["window.addEventListener('click', e => { if (!e.isTrusted || !S || !e.target.closest) return; const now = performance.now(), cap = e.target.closest('#cap2522'), it = e.target.closest('#tray .item');"],
+      game: ["window.addEventListener('click', e => { if (!e.isTrusted || !S || !e.target.closest) return; const now = performance.now(), cap = e.target.closest('#cap2522'), it = e.target.closest('#tray .item')"],
     },
     {
       name: '播種工具停在「設施」分頁時，點地圖會被當成蓋設施（會花錢、不是播種）——所以腳本播種前一定要先切回「作物」分頁',

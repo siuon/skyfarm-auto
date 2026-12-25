@@ -204,6 +204,11 @@ test('設定 ui：種子列有「作物」分頁，作物分類（穀物…）�
     }
   }
   assert.equal(seen.get('corn'), 'grain', '玉米在「穀物」分類（使用者回報的情境）');
+  // 2.72.24 起分類分散在幾個分頁底下（trayTabs.seed[].groups）：每一類都要剛好列在一個分頁，輔助才知道要點哪個分頁
+  for (const g of groups) {
+    const at = CFG.ui.trayTabs.seed.filter((t) => (t.groups || []).includes(g.id)).map((t) => t.id);
+    assert.equal(at.length, 1, '分類 ' + g.id + ' 要剛好在一個分頁底下：' + at.join(','));
+  }
   // 每種作物都要找得到：不是在作物分類裡，就是在「爬藤」分頁裡，而且只在其中一邊（花苗不在 crops）
   const vines = (CFG.ui.trayTabs.seed.find((t) => t.id === 'vines') || {}).ids;
   assert.ok(Array.isArray(vines) && vines.length > 0, '「爬藤」分頁列出有哪些爬藤');

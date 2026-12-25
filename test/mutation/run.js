@@ -60,7 +60,7 @@ const MUTATIONS = [
   ['退避不再變長', '1500 * Math.pow(2, fails)', '0'],
   ['扶正時不再確認工具是澆水', "if ((kind === 'tilt' || kind === 'fence') && S.sel.tool !== 'water') break;", ''],
   ['枯萎的作物也被當成成熟', 'if (!T || T.t !== \'soil\' || !T.crop || T.crop.wither) return false;', "if (!T || T.t !== 'soil' || !T.crop) return false;"],
-  ['播種不再先選種子（none49 不清）', 'if (sel.none49 || sel.seed !== want) {', 'if (sel.seed !== want) {'],
+  ["播種不再先選種子（none49 不清）", "if (kindOk && !sel.none49 && sel.seed === want) return true;", "if (kindOk && sel.seed === want) return true;"],
   ['賣不出東西時不再暫停重試', 'sellBlockedUntil = Date.now() + CONFIG.sellRetryMs;', 'sellBlockedUntil = 0;'],
   ['關掉自動賣出後仍會賣', 'if (CONFIG.autoSell && (needSell || nearlyFull) && Date.now() >= sellBlockedUntil) {', 'if ((needSell || nearlyFull) && Date.now() >= sellBlockedUntil) {'],
   ['賣出前不再清掉玩家的勾選', 'if (clear) clear.click();', ''],
@@ -296,19 +296,27 @@ const MUTATIONS = [
   ["預設門檻改成 60 分鐘", "fertilizeMinMinutes: 180,", "fertilizeMinMinutes: 60,"],
   ["預設其他作物不施肥", "fertilizeOtherCrops: true,", "fertilizeOtherCrops: false,"],
   // 2026-11-18：選種子要一步一步切（分頁 → 分類 → 項目），不點看不見的品項
-  ["播種前不再檢查分頁（設施分頁也照點）", "const seedTabOk = (sel, CFG) => (sel.seedTab || 'crops') === seedTabWant(CFG).id;", "const seedTabOk = () => true;"],
-  ["爬藤也去「作物」分頁找", "const seedTabWant = (CFG) => (isVine(CFG, targetCrop.id) ?", "const seedTabWant = (CFG) => (false ?"],
-  ["一般作物也去「爬藤」分頁找", "const seedTabWant = (CFG) => (isVine(CFG, targetCrop.id) ?", "const seedTabWant = (CFG) => (true ?"],
+  ["播種前不再檢查分頁（設施分頁也照點）", "const seedTabOk = (sel, CFG) => (sel.seedTab || 'crops') === seedKindWant(CFG);", "const seedTabOk = () => true;"],
+  ["爬藤也去「作物」分頁找", "if (isVine(CFG, targetCrop.id)) return { id: 'vines', label: '爬藤' };", ""],
+  ["一般作物也去「爬藤」分頁找", "if (isVine(CFG, targetCrop.id)) return { id: 'vines'", "if (true) return { id: 'vines'"],
+  ["爬藤的種類當成一般作物", "const seedKindWant = (CFG) => (isVine(CFG, targetCrop.id) ?", "const seedKindWant = (CFG) => (false ?"],
+  ["一般作物的種類當成爬藤", "const seedKindWant = (CFG) => (isVine(CFG, targetCrop.id) ?", "const seedKindWant = (CFG) => (true ?"],
+  // 2026-12-25（遊戲 2.72.24）：分類分散在「作物」「蔬果」「花苗」三個分頁底下
+  ["蔬果、香草也去「作物」分頁找", "return tab ? { id: tab.id, label: tab.label || tab.id } : { id: 'crops', label: '作物' };", "return { id: 'crops', label: '作物' };"],
+  ["分頁已經亮著還是一直點分頁、不點分類", "if (tab.classList.contains('on')) {\n        const grp", "if (false) {\n        const grp"],
+  ["分頁沒亮也直接找分類按鈕", "if (tab.classList.contains('on')) {\n        const grp", "if (true) {\n        const grp"],
+  ["分類已經亮著還是一直點它", "if (btn && !btn.classList.contains('on')) {", "if (btn) {"],
+  ["花苗分頁裡找香草：種類不對就當成找不到分類", "if (!btn && kindOk) {", "if (!btn || !kindOk) {"],
   ["分頁沒列品項時不看作物的 vine 記號", ": !!(CFG.crops[id] && CFG.crops[id].vine);", ": false;"],
   ["分頁有列品項時不看品項", "return tab && Array.isArray(tab.ids) ? tab.ids.includes(id) :", "return tab && Array.isArray(tab.ids) ? false :"],
-  ["新存檔（沒設過分頁）不當成「作物」分頁", "(sel.seedTab || 'crops') === seedTabWant", "sel.seedTab === seedTabWant"],
-  ["prepareTool 不再把分頁切回「作物」", "if (!seedTabOk(sel, g.CFG)) {", "if (false) {"],
+  ["新存檔（沒設過分頁）不當成「作物」分頁", "(sel.seedTab || 'crops') === seedKindWant", "sel.seedTab === seedKindWant"],
+  ["prepareTool 不再把分頁切回「作物」", "const kindOk = seedTabOk(sel, g.CFG);", "const kindOk = true;"],
   ["切分頁時沒有真的點分頁按鈕", "tab.click();\n      setStatus('切換工具中（播種 → ' + go.label + '分頁）…');", "setStatus('切換工具中（播種 → ' + go.label + '分頁）…');"],
   ["找不到分頁按鈕時照樣往下做", "setStatus('無法切到「' + go.label + '」分頁（找不到分頁按鈕）');\n        return false;", "setStatus('無法切到「' + go.label + '」分頁（找不到分頁按鈕）');"],
-  ["看不見的種子也直接點（不切分類）", "if (item.hidden) {", "if (false) {"],
+  ["看不見的種子也直接點（不切分類）", "if (!kindOk || item.hidden) {", "if (!kindOk) {"],
   ["找不到分類按鈕時照樣往下做", "（找不到「' + grp.label + '」分類按鈕）');\n          return false;", "（找不到「' + grp.label + '」分類按鈕）');"],
   ["作物分類永遠查成第一類", "const hit = groups.find((x) => Array.isArray(x.ids) && x.ids.includes(id));", "const hit = groups[0];"],
-  ["切分類時沒有真的點分類按鈕", "btn.click();\n        setStatus('切換工具中（播種 → ' + grp.label + '）…');", "setStatus('切換工具中（播種 → ' + grp.label + '）…');"],
+  ["切分類時沒有真的點分類按鈕", "btn.click();\n          setStatus('切換工具中（播種 → ' + go.label", "setStatus('切換工具中（播種 → ' + go.label"],
   ["點地圖前不再核對分頁（播種、收成、魚池）", "if ((kind === 'harvest' || kind === 'plant' || kind === 'pool') && (S.sel.tool !== 'seed' || !seedTabOk(S.sel, CFG))) break;", ""],
   ["播種前不再核對選著的種子", "if (kind === 'plant' && (S.sel.none49 || S.sel.seed !== targetCrop.id)) break;", ""],
   // 2026-11-19：點畫面上的老鼠、替髒了的貓狗梳毛／洗澡
@@ -426,16 +434,29 @@ const CONTROL_EVERY = 50;
 const files = fs.readdirSync(path.join(ROOT, 'test', 'unit')).filter((f) => f.endsWith('.test.js')).map((f) => 'test/unit/' + f);
 
 // 用改過的腳本跑全部單元測試，回傳是不是全綠
-function testsPass(text, tag) {
+function runOnce(text, tag) {
   const file = path.join(os.tmpdir(), 'skyfarm-mutant-' + process.pid + '-' + tag + '.js');
   fs.writeFileSync(file, text);
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve, reject) => { // spawn 直接丟例外時也會變成 reject
     const p = spawn(process.execPath, ['--test', '--test-timeout=20000', '--test-concurrency=' + Math.max(1, Math.floor(CORES / JOBS)), ...files], {
       cwd: ROOT, env: { ...process.env, SKYFARM_SCRIPT: file }, stdio: 'ignore', timeout: 120000,
     });
     p.on('error', reject);
     p.on('exit', (code) => { fs.rmSync(file, { force: true }); resolve(code === 0); });
   });
+}
+
+// Windows 偶爾會開不了新程序（2026-12-25 遇過 spawn UNKNOWN，整套跑到一半中斷）：等一下再試；一直不行就照樣中斷，不當成「已抓到」
+async function testsPass(text, tag) {
+  for (let left = 3; ; left--) {
+    try {
+      return await runOnce(text, tag);
+    } catch (e) {
+      if (e.syscall !== 'spawn' || left <= 0) throw e;
+      console.log('  （開不了新程序，稍後重試：' + e.code + '）');
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+  }
 }
 
 async function one(i) {

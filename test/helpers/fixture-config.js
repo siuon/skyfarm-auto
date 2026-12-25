@@ -8,13 +8,14 @@ function makeCfg() {
     meta: { configVersion: 'fixture', saveFormatVersion: 1 },
     // 種子列的分頁與作物分類（結構同官方 ui.trayTabs.seed／ui.cropGroups；分類只列測試用得到的作物）
     ui: {
-      trayTabs: { seed: [{ id: 'facility' }, { id: 'crops' }, { id: 'trees' }, { id: 'vines', label: '爬藤', ids: ['passion_fruit', 'kiwi'] }, { id: 'flowers' }, { id: 'bfgarden' }] },
+      trayTabs: { seed: [{ id: 'facility' }, { id: 'crops', label: '作物', groups: ['forage', 'grain'] }, { id: 'veg', label: '蔬果', groups: ['root', 'fruitveg'] }, { id: 'trees' }, { id: 'vines', label: '爬藤', ids: ['passion_fruit', 'kiwi'] }, { id: 'flowers', label: '花苗', groups: ['flower', 'herb'] }, { id: 'bfgarden' }] },
       cropGroups: {
         groups: [
           { id: 'forage', label: '牧草', ids: ['pasture'] },
           { id: 'grain', label: '穀物', ids: ['wheat', 'corn', 'rice'] },
           { id: 'root', label: '根莖', ids: ['potato', 'taro'] },
           { id: 'fruitveg', label: '果菜', ids: ['tomato', 'pumpkin'] },
+          { id: 'herb', label: '香草', ids: ['mint'] },
         ],
         ungrouped: [],
       },
@@ -33,6 +34,7 @@ function makeCfg() {
       corn: { name: '玉米', seedCost: 30, growSeconds: 1800, yield: 1, sellPrice: 105 },
       tomato: { name: '番茄', seedCost: 8, growSeconds: 300, yield: 2, sellPrice: 20 },
       potato: { name: '馬鈴薯', seedCost: 12, growSeconds: 600, yield: 3, sellPrice: 30 },
+      mint: { name: '薄荷', seedCost: 6, growSeconds: 240, yield: 1, sellPrice: 12 }, // 香草：分類在「花苗」分頁底下（官方 2.72.24 起）
       pasture: { name: '牧草', seedCost: 2, growSeconds: 60, yield: 5, sellPrice: 1 },
       // 長時間作物（施有機肥的門檻是 3 小時＝10800 秒；數值取自官方 2.68.1）
       taro: { name: '芋頭', seedCost: 125, growSeconds: 9000, yield: 1, sellPrice: 480 },
