@@ -3,7 +3,7 @@
  *
  * 由 Tampermonkey 透過 @require 載入（設定見 skyfarm-auto.loader.user.js）。
  *
- * 功能（0.36.1）：
+ * 功能（0.37.0）：
  *   - Alt+Shift+S：跳出輸入框，輸入「這次要自動種植的作物」（中文名稱或代號皆可）
  *   - Alt+Shift+A：開啟／關閉自動功能（每次載入頁面一律預設 OFF，不會記住 ON）；
  *                  還沒設定作物就按開啟時，會先跳出輸入框，確認後才開始
@@ -108,6 +108,9 @@
  *      20. 成熟的作物上有蝴蝶的卵、幼蟲或蛹 → 先不收（CONFIG.keepButterflies，預設開；收了牠們會一起消失），等牠們變成蝴蝶再收，大約 7 天。
  *          等的時候照樣澆水：作物乾 4 小時會枯萎，枯萎了牠們一樣會消失。快枯萎、又沒有雨水可以澆時就照常收。
  *          腳本不會主動去找野外的昆蟲來抓。點老鼠、天敵時會避開島上放生的昆蟲（點到牠們遊戲會改開昆蟲面板）。
+ *      21. 地上的隕石碎塊（主島 4 塊地開完後，隕石落下時噴出來的）→ 用收成工具點一下撿起來（CONFIG.autoPickShards，預設開；免費、不佔農產倉庫，蓋橋墩用）。
+ *          還沒落地的（動畫還沒播、正在飛）絕不點：那時候點下去會變成那一格的別的動作。
+ *       你在加工廠或練習場裡時整個暫停：遊戲這時會把「點格子」改送給加工廠，回到農場就繼續。
  *       遊戲 2.72 起小選單剛跳出來 350 毫秒內點不算：腳本點小選單按鈕前都先等過（popReady）。
  *       以下三項會用到你的資源，預設關閉，要用請改 CONFIG：
  *          autoWaterTrees（果樹也澆雨水）、autoFeedFish（用倉庫現有的飼料餵魚，不會自動買）、
@@ -144,7 +147,7 @@
   'use strict';
 
   const NAME = 'SkyFarmAuto';
-  const VERSION = '0.36.1';
+  const VERSION = '0.37.0';
   const BADGE_ID = 'skyfarm-auto-badge';
   const PANEL_ID = 'skyfarm-auto-panel';
   const SETTINGS_PANEL_ID = 'skyfarm-auto-settings-panel';
@@ -223,6 +226,7 @@
     autoBoxBugs: true, // 抓到野外昆蟲（跳出「抓到昆蟲」視窗）時按「放進飼育箱」；放不進去就停下來等你選
     releaseLowBugs: true, // 抓到的昆蟲不是最高稀有度（珍稀）就直接放生，不放進飼育箱；關掉＝不分稀有度都放飼育箱
     autoPickSpecimens: true, // 放生的昆蟲死掉後有機會在地上留下遺體（24 小時後消失）：用「收成」工具撿起來做成標本（免費、不佔農產倉庫）；飼育箱裡死掉的也一樣（不會消失，要打開箱子點牠）
+    autoPickShards: true, // 隕石落下時噴在地上的隕石碎塊：用「收成」工具撿起來（免費、不佔農產倉庫，不撿也不會消失；蓋橋墩用）
     petFoodLowPerPet: 4, // 狗（貓）飼料的庫存低於「狗（貓）的隻數 × 這個數」，或有狗（貓）餓著，就補貨
     petFoodTargetPerPet: 10, // 補貨補到每隻這麼多份（一次買 10 份，一次最多買 5 次）
     minCoinsAfterBuyPetFood: 100, // 買飼料後至少要剩多少金幣
@@ -281,7 +285,7 @@
 
   const newStats = () => ({
     harvest: 0, plant: 0, water: 0, pest: 0, pick: 0, sellRuns: 0,
-    clean: 0, fruit: 0, fish: 0, machine: 0, feed: 0, honey: 0, meat: 0, parts: 0, hops: 0, petFood: 0, fert: 0, rat: 0, groom: 0, chase: 0, rescue: 0, dump: 0, bug: 0, bugFree: 0, specimen: 0, mushroom: 0, truffle: 0,
+    clean: 0, fruit: 0, fish: 0, machine: 0, feed: 0, honey: 0, meat: 0, parts: 0, hops: 0, petFood: 0, fert: 0, rat: 0, groom: 0, chase: 0, rescue: 0, dump: 0, bug: 0, bugFree: 0, specimen: 0, mushroom: 0, truffle: 0, shard: 0,
   });
   let stats = newStats();
   const wetting = new Set(); // 正在澆到目標濕度的格子（避免在門檻附近來回澆）
@@ -334,6 +338,9 @@
     if (!S || !S.maps || !S.player || !S.sel || !b.CFG || !b.CFG.crops) return null;
     return { S, RT: a.RT, act: a.act, CFG: b.CFG };
   }
+
+  // 玩家不在農場畫面：加工廠（RT.fac270）或練習場（RT.prac270）
+  const awayFromFarm = (g) => !!(g.RT && (g.RT.fac270 || g.RT.prac270));
 
   function storageInfo(g) {
     const used = Object.values(g.S.inv || {}).reduce((a, b) => a + b, 0);
@@ -1891,6 +1898,20 @@
   // 橡樹下有松露時也先不點：第一下會撿到松露，不是遺體（松露撿走之後再來）
   const deadTileOk = (g, T) => !T || (!hasTruffle(T) && DEAD_TILES.includes(T.t) && !(T.t === 'deco' && (T.id === 'rail' || !!((g.CFG.decos || {})[T.id] || {}).fenceGate)));
 
+  // 地上的隕石碎塊（遊戲 2.72 起；S.met272.gnd：{ k: 格子, n: 第幾顆隕石, f }，只在主島和旁邊的隕石小島，一格最多一塊，不會消失）。
+  // 不管用什麼工具點那一格，遊戲都先撿碎塊（收進 S.met272.sh，不佔農產倉庫），那一格原本的東西不會動到。
+  // 但是「已經落地」才撿得到：隕石動畫還沒播、碎塊還在飛的時候點下去，會變成那一格的別的動作，所以一定先問遊戲的 __farm272c.state。
+  const shardLies = (g, mi, k) => {
+    const s = g.S.met272;
+    return !!s && !!s.isl && s.isl.mi === mi && Array.isArray(s.gnd) && s.gnd.some((d) => d && d.k === k);
+  };
+  const shardLanded = (g, mi, k) => {
+    const api = window.__farm272c;
+    return shardLies(g, mi, k) && !!api && typeof api.state === 'function' && api.state(k) === 'land';
+  };
+  // 空地、鐵軌（主島沒空地時會落在小島的鐵軌上）、後來長出來或放上去的東西都可以；建物、機器、柵欄門、有松露的橡樹會先開面板或先做別的，不點
+  const shardTileOk = (g, T) => !T || T.t === 'terrain' || (T.t === 'deco' && T.id === 'rail') || deadTileOk(g, T);
+
   // 點完之後，地圖上的小選單（#pick53）如果跳出來了，那一定是我們這一下點出來的（每個週期開始時它是關著的，
   // 不然整個週期都暫停）。要處理乾淨，否則它會一直開著，讓之後每個週期都以為是玩家開的而暫停：
   //   1. 「這一格有：」（那格有東西又有沿邊柵欄，用收成工具點會先問要動哪一個）→ 選「那一格的東西」，
@@ -2332,6 +2353,18 @@
       }
     }
 
+    // 地上的隕石碎塊：撿起來（不佔農產倉庫）
+    const shards = [];
+    if (CONFIG.autoPickShards && S.met272 && Array.isArray(S.met272.gnd)) {
+      for (const d of S.met272.gnd) {
+        const k = d && d.k;
+        if (typeof k !== 'string' || !/^-?\d+,-?\d+$/.test(k)) continue;
+        const cdm = cooldown.get(ck(k));
+        if ((cdm && cdm.until > now) || !shardTileOk(g, M.tiles[k]) || !shardLanded(g, mi, k)) continue;
+        shards.push([k, 'shard']);
+      }
+    }
+
     // 地上的昆蟲遺體：撿起來做成標本（不佔農產倉庫）
     const specimens = [];
     if (CONFIG.autoPickSpecimens) {
@@ -2422,7 +2455,7 @@
     }
     // 撿糞便、收動物產物、採果樹、收機器、撿雜物都用「收成」工具（hand）：實測用「播種」工具點動物格子不會收；
     // 機器則一定會跳小選單（要再按「收成」）。魚池用「播種」工具直接收，用收成工具會跳小選單。
-    const handQueue = specimens.concat(pickups, feeds, loads, cleanups); // 遺體排最前面：同一格有遺體時，點下去一定先撿到牠
+    const handQueue = shards.concat(specimens, pickups, feeds, loads, cleanups); // 碎塊、遺體排最前面：同一格有的話，點下去一定先撿到碎塊，再來是遺體
     const work = {
       care: pests.length + rescues.length + ferts.length > 0, // 捉蟲、救護受傷的動物、施有機肥都用「照顧」工具（捉蟲與救護同一個選項；有蟲、有傷先處理）
       seed: harvests.length + plants.length + pools.length > 0,
@@ -2482,6 +2515,7 @@
     let done = 0;
     for (const [k, kind, extra] of queue) {
       if (done >= CONFIG.maxActionsPerTick) break;
+      if (awayFromFarm(g)) break; // 做到一半你走進加工廠、練習場：剩下的不做
       const [x, y] = k.split(',').map(Number);
       const T0 = M.tiles[k];
       const H0 = hostOf(T0);
@@ -2551,6 +2585,8 @@
         before.dead = deadBugsAt(g, mi, x, y);
         if (!before.dead || S.sel.tool !== 'hand' || !deadTileOk(g, T0)) continue;
       }
+      // 隕石碎塊：現在確實還在那一格、而且已經落地（不然點下去會變成別的動作）
+      if (kind === 'shard' && (S.sel.tool !== 'hand' || !shardTileOk(g, T0) || !shardLanded(g, mi, k))) continue;
       if ((kind === 'weed' || kind === 'weedball' || kind === 'debris') && (!T0 || T0.t !== kind)) continue;
       // 扶正：一定要是「澆水」工具（收成／移除／收回工具對裝飾的意思都不一樣），而且那格現在確實還歪著、倒著
       if ((kind === 'tilt' || kind === 'fence') && S.sel.tool !== 'water') break;
@@ -2604,6 +2640,7 @@
       else if (kind === 'feed') ok = !!T && T.t === 'animal' && (T.timer || 0) > 0;
       else if (kind === 'weed' || kind === 'weedball' || kind === 'debris') ok = !T || T.t !== kind;
       else if (kind === 'specimen') ok = deadBugsAt(g, mi, x, y) < before.dead;
+      else if (kind === 'shard') ok = !shardLies(g, mi, k);
       else if (kind === 'tilt') ok = !T || T.t !== 'deco' || !T.tilt;
       else if (kind === 'fence') ok = !T || T.t !== 'deco' || !T.fallen;
       else if (kind === 'pool') {
@@ -2633,6 +2670,8 @@
           stats.pick += 1;
         } else if (kind === 'specimen') {
           stats.specimen += before.dead; // 同一格的遺體一次全部做成標本
+        } else if (kind === 'shard') {
+          stats.shard += 1;
         } else if (kind === 'honey') {
           stats.honey += 1;
         } else if (kind === 'mushroom') {
@@ -2910,6 +2949,11 @@
     }
     if (g.RT && g.RT.mv) {
       setStatus('你正在搬移物件，暫停中'); // 不打擾；放下或取消搬移後會繼續
+      return;
+    }
+    if (awayFromFarm(g)) {
+      // 在加工廠裡，遊戲把每一次「點格子」都改送給加工廠（會照你在加工廠選的工具放傳送帶、收回機器…）；練習場裡的田也不是真的農場
+      setStatus('你在' + (g.RT.fac270 ? '加工廠' : '練習場') + '裡，暫停中（回到農場就繼續）');
       return;
     }
     if (document.body && document.body.classList.contains('ui-hide')) {
@@ -3263,7 +3307,7 @@
         '果樹 ' + stats.fruit + '｜魚池 ' + stats.fish + '｜機器 ' + stats.machine + '｜雜物 ' + stats.clean +
           '｜餵食 ' + stats.feed
       );
-      lines.push('蜂蜜 ' + stats.honey + '｜出貨 ' + stats.meat + '｜換耗材 ' + stats.parts + '｜寵物飼料 ' + stats.petFood + '｜施肥 ' + stats.fert + '｜抓老鼠 ' + stats.rat + '｜梳毛 ' + stats.groom + '｜趕天敵 ' + stats.chase + '｜救護 ' + stats.rescue + '｜倒垃圾 ' + stats.dump + '｜昆蟲 ' + stats.bug + '｜放生 ' + stats.bugFree + '｜標本 ' + stats.specimen + '｜收菇 ' + stats.mushroom + '｜松露 ' + stats.truffle);
+      lines.push('蜂蜜 ' + stats.honey + '｜出貨 ' + stats.meat + '｜換耗材 ' + stats.parts + '｜寵物飼料 ' + stats.petFood + '｜施肥 ' + stats.fert + '｜抓老鼠 ' + stats.rat + '｜梳毛 ' + stats.groom + '｜趕天敵 ' + stats.chase + '｜救護 ' + stats.rescue + '｜倒垃圾 ' + stats.dump + '｜昆蟲 ' + stats.bug + '｜放生 ' + stats.bugFree + '｜標本 ' + stats.specimen + '｜收菇 ' + stats.mushroom + '｜松露 ' + stats.truffle + '｜隕石碎塊 ' + stats.shard);
       if (islandLine) lines.push(islandLine);
       // 上一次真的做成事的時間：數字不動、又一直很久以前，就是停住了，看下一行的原因
       lines.push(lastActionAt ? '上次動作：' + fmtSec((Date.now() - lastActionAt) / 1000) + '前' : '開啟後還沒做成任何事');
@@ -3475,6 +3519,7 @@
       pools,
       hives,
       mushrooms,
+      shardsOnGround: S.met272 && Array.isArray(S.met272.gnd) ? S.met272.gnd.length : 0, // 地上還沒撿的隕石碎塊
       machines,
       animals,
       autoBuyFeedSetting: !!(S.settings && S.settings.autoBuyFeed),
@@ -3783,6 +3828,7 @@
       bool('autoBoxBugs', '抓到昆蟲放進飼育箱', '收成時點到停在那一格的野外昆蟲（或你自己點到），遊戲會跳出「抓到昆蟲」視窗：自動按「放進飼育箱」再繼續。沒有箱子、箱子滿了、螢火蟲的箱子不在河邊、或抓到蜻蜓時放不進去，會停下來等你選。箱子裡有昆蟲後每天會吃 1 個昆蟲果凍。'),
       bool('releaseLowBugs', '珍稀以下的昆蟲直接放生', '抓到普通、稀有的昆蟲就自動放生，只有最高稀有度（珍稀）才放進飼育箱。抓到的當下就記進圖鑑了，放生不會少。二十八星瓢蟲也會放生，牠會啃附近的茄科作物（收成變 8 折）。關掉的話不分稀有度都放飼育箱。'),
       bool('autoPickSpecimens', '自動撿昆蟲遺體做成標本', '放生的昆蟲壽命到了，有一半機會在地上留下遺體，24 小時後消失。自動撿起來做成標本，不花錢、不佔農產倉庫。落在建物、機器、鐵軌、柵欄門上的不撿。飼育箱裡死掉的也會撿：畫面會打開飼育箱一下，撿完就關掉。'),
+      bool('autoPickShards', '自動撿隕石碎塊', '主島 4 塊地都開完後，每個月會落 1～2 顆隕石，每顆噴 12 塊碎塊到主島（或隕石小島）的地上，蓋橋墩用。自動撿起來，不花錢、不佔農產倉庫。隕石要先看過落下的動畫（在快報卡按「親眼見證」），碎塊落地後才撿得到。'),
       num('petFoodLowPerPet', '補貨低水位（每隻／每箱幾份）', '狗、貓、鳥的飼料庫存低於「隻數 × 這個數」、昆蟲果凍低於「飼育箱數 × 這個數」，或有餓著的就補貨。不能大於補貨目標。', 1, 100, '份'),
       num('petFoodTargetPerPet', '補貨目標（每隻／每箱幾份）', '補貨補到每隻（每箱）這麼多份（一次買 10 份、一次最多買 5 次）。不能小於低水位。', 1, 100, '份'),
       num('minCoinsAfterBuyPetFood', '買寵物飼料後至少保留金幣', '買完金幣要還有這麼多才買。', 0, 10000000, '金幣'),

@@ -536,6 +536,11 @@ function attachWorld(env, o = {}) {
   // 和官方一樣：按「關閉」＝放生；視窗還開著又抓到下一隻時，前一隻就不見了（pendingPrompt 被蓋掉）。
   S.bug261 = { rel: [], book: {}, spec: {}, dead: (o.deadBugs || []).map((d) => Object.assign({ mi: 0, t: 0 }, d)) };
   const bugs = world.bugs = { wild: (o.wildBugs || []).map((w) => Object.assign({ mi: 0 }, w)), get released() { return S.bug261.rel.map((r) => r.sp); }, closedByX: 0 };
+  // 隕石碎塊（官方 S.met272.gnd）：o.shards = [{ k, st }]，st 省略＝已落地；fly／hide＝還在飛／動畫還沒播（點了撿不到）
+  if (o.shards) S.met272 = { isl: { mi: 0, size: 6 }, sh: { m: 0, s: 0 }, gnd: o.shards.map((d, i) => ({ k: d.k, n: 1, f: i })) };
+  const shardSt = Object.fromEntries((o.shards || []).map((d) => [d.k, d.st || 'land']));
+  world.shardSt = shardSt;
+  const shardState = (k) => (S.met272 && S.met272.gnd.some((d) => d.k === k) ? shardSt[k] : null);
   function catchWild(W) {
     bugs.wild = bugs.wild.filter((w) => w !== W);
     const g = (CFG.bugs261.species[W.sp] || {}).group;
@@ -600,6 +605,7 @@ function attachWorld(env, o = {}) {
   function act(x, y) {
     const k = x + ',' + y, T = M.tiles[k];
     world.acts.push({ k, cur: S.cur, tool: S.sel.tool, care: S.sel.care, none49: S.sel.none49, type: T && T.t, id: T && T.id });
+    if (RT.fac270) { world.facTaps = (world.facTaps || 0) + 1; return; } // 加工廠畫面（官方 g151）：點格子一律改送給加工廠
     if (doc.body.classList.contains('ui-hide')) return;
     if (world.expand) { world.expandTaps += 1; return; } // 擴地模式：點地圖一律當成「點虛線區塊擴地」，已有的格子什麼都不會發生
     // 橡樹下的松露（官方 act271c，包在最外層）：除了移除、收回、搬移、建設，任何工具點下去都先撿松露，不做別的
@@ -630,6 +636,17 @@ function attachWorld(env, o = {}) {
       if (!near && !marked && ['hand', 'animal', 'remove', 'store', 'move', 'care'].includes(S.sel.tool)) { RT.lastAnimalTap = null; return; }
     }
     RT.lastAnimalTap = null;
+    // 隕石碎塊（官方 pickAt272，包在抓昆蟲、撿遺體外面）：任何工具都先撿，但要已經落地；柵欄門（更外層）先跳小選單
+    const gateFirst = S.sel.tool === 'hand' && T && T.t === 'deco' && ((CFG.decos || {})[T.id] || {}).fenceGate;
+    if (S.met272 && S.cur === 0 && !gateFirst && !o.shardBroken) {
+      const i = S.met272.gnd.findIndex((d) => d.k === k);
+      if (i >= 0 && shardState(k) === 'land') {
+        S.met272.gnd.splice(i, 1);
+        S.met272.sh.m += 1;
+        if (world.afterAct) world.afterAct(k);
+        return;
+      }
+    }
     const W = ['hand', 'insect'].includes(S.sel.tool) && bugs.wild.find((w) => w.mi === S.cur && w.k === k);
     if (W) { catchWild(W); return; }
     // 柵欄門：收成工具點下去先跳小選單（官方 gateMenu2726 在撿遺體之前）
@@ -1057,6 +1074,7 @@ function attachWorld(env, o = {}) {
   }
   win.__farm218 = { CFG, inMap: () => true };
   if (!o.noShelfApi) win.__farm269 = { MAIN269: 0, shWhy269: shelfWhy, missing269: (mi) => (mi === 0 || shelves[mi - 1].ready ? [] : ['放轉運貨架']) };
+  if (!o.noShardApi) win.__farm272c = { state: (k) => shardState(k) };
   if (!o.noTruckApi) win.__farm2688 = { trucksHere65: (mi) => trucksHereFake(mi) };
   return world;
 }

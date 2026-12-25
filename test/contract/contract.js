@@ -392,6 +392,28 @@ module.exports = {
       ],
     },
     {
+      name: '隕石碎塊（2.72 起）：S.met272.gnd [{ k, n, f }]，只在主島；任何工具點那一格都先撿（不進農產倉庫），但要已經落地（__farm272c.state(k) 是 land），還沒落地就照原本的動作走',
+      game: [
+        "function pickAt272(x, y){ if (!S || !S.met272 || S.cur !== MAIN269 || RT.fac270) return false; const s = sh272(), k = tkey(x, y), i = s.gnd.findIndex(g => g.k === k);",
+        "if (i < 0 || gstate272(s.gnd[i], performance.now()).st !== 'land') return false;",
+        "s.gnd.splice(i, 1); gain272('m', 1);",
+        "if (!RT.mv && !RT.mv254 && !RT.mv246 && !RT.gmv && !(typeof UI !== 'undefined' && UI.expand) && pickAt272(x, y)) return; }",
+        "s.gnd.push({ k, n: evn, f: f++ });",
+        "s.isl = { mi: MAIN269, bx: c.bx, by: c.by, dx: c.dx, dy: c.dy, size: 0, sc: {} };",
+        "state: k => { const g = sh272().gnd.find(q => q.k === k); return g ? gstate272(g, performance.now()).st : null; }",
+        "return { st: 'land' }; }",
+      ],
+    },
+    {
+      name: '加工廠、練習場：RT.fac270 有值時點格子一律改送給加工廠（腳本看到就暫停）；RT.prac270 有值時 S 是練習用的農場',
+      game: [
+        "{ const _a270k = act; act = function(x, y, ...a){ if (RT.fac270){ facTap270(x, y); return; } return _a270k(x, y, ...a); }; }",
+        "RT.fac270 = { cam0: { x: cam.x, y: cam.y, z: cam.z } };",
+        "if (!P) return; RT.fac270 = null;",
+        "S = sb; RT.prac270 = { step: 0,",
+      ],
+    },
+    {
       name: '蝴蝶：T.bf 的 st 不是 adult 就是卵／幼蟲／蛹；寄主作物沒了或枯萎就消失；乾太久會枯萎（成熟的也會）；只有收成工具會先問',
       game: [
         "const young = (T.bf || []).filter(b => b.st !== 'adult');",

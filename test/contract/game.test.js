@@ -230,6 +230,13 @@ test('設定 mushrooms271、truffle271：菇菇包有每次收幾朵、收成的
   assert.ok(CFG.decos.oak, '橡樹是裝飾 oak');
 });
 
+test('設定 meteor272：每顆隕石噴碎塊、碎塊放在地上不會消失、碎塊不是倉庫物品', () => {
+  const H = CFG.meteor272 && CFG.meteor272.shards;
+  assert.ok(H && isNum(H.perFall) && H.perFall >= 1);
+  assert.equal(H.lifeHours, 0, '不會消失（會的話說明文字要跟著改）');
+  assert.ok(!CFG.items.meteor_shard, '不佔農產倉庫，所以倉庫滿了也能撿');
+});
+
 test('設定 rats：9 級起、倉庫與垃圾站各有老鼠上限、點老鼠 3 下抓 1 隻（腳本點畫面上的老鼠）', () => {
   const R = CFG.rats;
   assert.ok(R && isNum(R.startLevel) && R.startLevel >= 1, '老鼠從幾級開始');
