@@ -1074,6 +1074,10 @@ function attachWorld(env, o = {}) {
   }
   win.__farm218 = { CFG, inMap: () => true };
   if (!o.noShelfApi) win.__farm269 = { MAIN269: 0, shWhy269: shelfWhy, missing269: (mi) => (mi === 0 || shelves[mi - 1].ready ? [] : ['放轉運貨架']) };
+  // 加工廠的保留量（官方 fAvail194：raw(id)＝庫存 − 生產單要用的 − 訂單保留的，不會是負的）。world.facUse＝{ 物品: 要留幾個 }
+  world.facUse = o.facUse || {};
+  if (o.facUse) S.fac270 = { ord: { list: [], wait: [] }, o: {} };
+  if (!o.noFacApi) win.__farm2725 = { avail: () => { world.availCalls = (world.availCalls || 0) + 1; if (o.facBroken) throw new Error('壞掉'); return { raw: (id) => Math.max(0, (S.inv[id] || 0) - (world.facUse[id] || 0)) }; } };
   if (!o.noShardApi) win.__farm272c = { state: (k) => shardState(k) };
   if (!o.noTruckApi) win.__farm2688 = { trucksHere65: (mi) => trucksHereFake(mi) };
   return world;

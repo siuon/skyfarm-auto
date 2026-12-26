@@ -3,7 +3,7 @@
  *
  * 由 Tampermonkey 透過 @require 載入（設定見 skyfarm-auto.loader.user.js）。
  *
- * 功能（0.37.0）：
+ * 功能（0.38.0）：
  *   - Alt+Shift+S：跳出輸入框，輸入「這次要自動種植的作物」（中文名稱或代號皆可）
  *   - Alt+Shift+A：開啟／關閉自動功能（每次載入頁面一律預設 OFF，不會記住 ON）；
  *                  還沒設定作物就按開啟時，會先跳出輸入框，確認後才開始
@@ -110,6 +110,7 @@
  *          腳本不會主動去找野外的昆蟲來抓。點老鼠、天敵時會避開島上放生的昆蟲（點到牠們遊戲會改開昆蟲面板）。
  *      21. 地上的隕石碎塊（主島 4 塊地開完後，隕石落下時噴出來的）→ 用收成工具點一下撿起來（CONFIG.autoPickShards，預設開；免費、不佔農產倉庫，蓋橋墩用）。
  *          還沒落地的（動畫還沒播、正在飛）絕不點：那時候點下去會變成那一格的別的動作。
+ *      22. 賣設定的作物時，留下加工廠接了的訂單、排了的生產單還要用的份（CONFIG.keepForOrders，預設開）；其餘照賣。
  *       你在加工廠或練習場裡時整個暫停：遊戲這時會把「點格子」改送給加工廠，回到農場就繼續。
  *       遊戲 2.72 起小選單剛跳出來 350 毫秒內點不算：腳本點小選單按鈕前都先等過（popReady）。
  *       以下三項會用到你的資源，預設關閉，要用請改 CONFIG：
@@ -126,7 +127,8 @@
  *   倉庫賣出：用遊戲自己的 DOM 操作（#storageBtn 開倉庫 → 勾選列 input.cb259 →
  *   #bsbar259 的「賣出所選」→ #ask47y「確定賣出」→ #modalClose 關閉）。
  *   要保留雜草給堆肥桶時，確認視窗裡雜草那一列（.r259[data-id="weed"]）用它的「−」把數量減到「庫存 − 保留量」，
- *   按「確定賣出」前逐列回讀數量（雜草＝庫存 − 保留量、其他列＝全數），對不上就按取消、雜草這次不賣。
+ *   設定的作物有一部分要留給加工廠時也一樣（保留量問遊戲自己的 __farm2725.avail，見 facKeep）。
+ *   按「確定賣出」前逐列回讀數量（要保留的＝庫存 − 保留量、其他列＝全數），對不上就按取消、這次不賣。
  *   不用視窗上方的全域「保留 N」（它會套到所有勾選的列，連設定作物都會留下）。
  *
  * 資安原則：
@@ -147,7 +149,7 @@
   'use strict';
 
   const NAME = 'SkyFarmAuto';
-  const VERSION = '0.37.0';
+  const VERSION = '0.38.0';
   const BADGE_ID = 'skyfarm-auto-badge';
   const PANEL_ID = 'skyfarm-auto-panel';
   const SETTINGS_PANEL_ID = 'skyfarm-auto-settings-panel';
@@ -213,6 +215,7 @@
 
     sellWhenCantPlant: true, // 有空田、但金幣不夠買種子時，直接賣掉倉庫裡設定的作物換錢，不等倉庫快滿
     sellWhenFreeAtMost: 5, // 倉庫剩餘空位 ≤ 此值就開始賣出（只賣設定的作物與它的有機版）
+    keepForOrders: true, // 賣設定的作物時，留下加工廠訂單、生產單還要用的份（賣掉的話那張訂單會變成缺貨）
     sellRetryMs: 30000, // 賣不出東西時，隔多久才再試一次
 
     autoSwapParts: true, // 機器人的耗材磨完時，到充電樁面板替它換上（伐木／採礦／整地機器人遊戲規定要手動換；有備品才換，免費）
@@ -565,6 +568,24 @@
   const targetStock = (S) =>
     targetCrop ? (S.inv[targetCrop.id] || 0) + (S.inv['org_' + targetCrop.id] || 0) : 0;
 
+  // 倉庫裡這樣東西有幾個要留給加工廠：接了的訂單保留的＋排了的生產單還沒用到的（遊戲 2.72.5 起）。
+  // 直接問遊戲（__farm2725.avail().raw(id)＝庫存 − 生產單要用的 − 訂單保留的），不自己算。
+  // 還沒有加工廠、讀不到（遊戲改版了）就當作不用保留，和以前一樣賣
+  function facKeep(g, id) {
+    const stock = (g.S.inv && g.S.inv[id]) || 0;
+    const F = g.S.fac270;
+    if (!CONFIG.keepForOrders || !(stock > 0) || !F || !F.ord) return 0;
+    try {
+      const free = window.__farm2725.avail().raw(id);
+      return Math.min(stock, Math.max(0, Math.ceil(stock - free))) || 0; // 讀到的不是數字也當 0
+    } catch (e) {
+      return 0;
+    }
+  }
+  // 設定的作物（含有機版）扣掉要留給加工廠的，還有幾個可以賣
+  const sellableStock = (g) =>
+    targetCrop ? targetStock(g.S) - facKeep(g, targetCrop.id) - facKeep(g, 'org_' + targetCrop.id) : 0;
+
   // 秒數 → 「3 分 20 秒」「1 小時 5 分」
   function fmtSec(sec) {
     const s = Math.max(0, Math.round(sec));
@@ -620,25 +641,30 @@
     }
   }
 
-  // 賣出確認視窗（#ask47 .bs259）裡，把雜草那一列的數量調成 want，並逐列回讀驗證：
-  // 雜草列＝want、其他每一列＝倉庫庫存（全數），而且每一列都是勾選的、都是我們勾的物品。任何一處對不上就回報失敗（呼叫端會取消）。
+  // 賣出確認視窗（#ask47 .bs259）裡，把要保留一部分的那幾列（keep＝{ 物品: 留幾個 }）調成「庫存 − 保留量」，並逐列回讀驗證：
+  // 沒有要保留的列＝倉庫庫存（全數），而且每一列都是勾選的、都是我們勾的物品。任何一處對不上就回報失敗（呼叫端會取消）。
   // 只用那一列自己的「−」按鈕，不碰視窗上方的全域「保留 N」（它會套到所有勾選的列，連設定作物都會留下）。
-  function adjustWeedQty(g, want) {
+  function adjustSellQty(g, keep) {
     const rows = [...document.querySelectorAll('#ask47 .bs259 .r259')];
-    const weedRow = rows.find((r) => r.dataset && r.dataset.id === 'weed');
-    const minus = weedRow && weedRow.querySelector('button[data-d="-1"]');
-    const qty = weedRow && weedRow.querySelector('input[type=number]');
-    if (!weedRow || !minus || !qty) return { ok: false, why: '賣出確認視窗裡找不到雜草的數量欄' };
-    let guard = 0;
-    while (Number(qty.value) > want && guard < 5000) {
-      minus.click();
-      guard += 1;
+    const wantOf = (id) => ((g.S.inv && g.S.inv[id]) || 0) - (keep[id] || 0);
+    for (const id of Object.keys(keep)) {
+      const row = rows.find((r) => r.dataset && r.dataset.id === id);
+      const minus = row && row.querySelector('button[data-d="-1"]');
+      const qty = row && row.querySelector('input[type=number]');
+      if (!row || !minus || !qty) {
+        return { ok: false, why: '賣出確認視窗裡找不到' + (id === 'weed' ? '雜草' : targetCrop.name) + '的數量欄' };
+      }
+      let guard = 0;
+      while (Number(qty.value) > wantOf(id) && guard < 5000) {
+        minus.click();
+        guard += 1;
+      }
     }
     for (const r of rows) {
       const id = r.dataset && r.dataset.id;
       const input = r.querySelector('input[type=number]');
       const box = r.querySelector('input.rc259');
-      const expect = id === 'weed' ? want : (g.S.inv && g.S.inv[id]) || 0;
+      const expect = wantOf(id);
       if (id !== 'weed' && !isSellTarget(id)) return { ok: false, why: '賣出確認視窗裡有預期以外的物品：' + id };
       if (!input || Number(input.value) !== expect || !box || !box.checked) {
         return { ok: false, why: '賣出確認視窗的數量和預期不一致（' + id + '）' };
@@ -650,6 +676,7 @@
   // 倉庫：開啟 → 勾選要賣的物品 → 「賣出所選」→「確定賣出」→ 關閉。
   // 這是遊戲目前的批次賣出介面（每列有勾選框，下方出現結帳列，確認視窗預設全數賣出）。
   // 雜草只賣超過「堆肥保留量」（weedReserve）的部分：庫存沒超過就不勾；超過就在確認視窗裡把雜草數量調成「庫存 − 保留量」。
+  // 設定的作物也一樣：要留給加工廠的份（facKeep）不賣，全部都要留的就不勾。
   // 無論中途如何結束，只要是我們開的視窗就一定關掉。
   async function sellFlow(g) {
     let opened = false;
@@ -658,6 +685,13 @@
     const weedStock = (g.S.inv && g.S.inv.weed) || 0;
     const weedKeep = weedReserve(g);
     const sellWeeds = Date.now() >= weedSellOffUntil && weedStock > weedKeep;
+    if (targetStock(g.S) > 0 && sellableStock(g) <= 0 && !(sellWeeds && isSellWeed('weed'))) {
+      // 剩下的都要留給加工廠：不用開倉庫，過一陣子再看
+      needSell = false;
+      sellBlockedUntil = Date.now() + CONFIG.sellRetryMs;
+      setNote('沒有賣出：倉庫的' + targetCrop.name + '都要留給加工廠的訂單', 5000);
+      return;
+    }
     try {
       const btn = $('storageBtn');
       if (!btn) return;
@@ -679,15 +713,17 @@
       // 先清掉玩家之前可能留下的勾選，再只勾我們要賣的
       const clear = document.querySelector('#bsbar259 [data-bsclr259]');
       if (clear) clear.click();
-      let picked = 0;
+      const picked = [];
       for (const tr of document.querySelectorAll('#modalBody tr[data-bs259]')) {
         if (!isSellTarget(tr.dataset.bs259) && !(sellWeeds && isSellWeed(tr.dataset.bs259))) continue;
+        const id = tr.dataset.bs259;
+        if (isSellTarget(id) && facKeep(g, id) >= ((g.S.inv && g.S.inv[id]) || 0)) continue; // 全部都要留給加工廠
         const cb = tr.querySelector('input.cb259');
         if (!cb) continue;
         if (!cb.checked) cb.click();
-        picked += 1;
+        picked.push(id);
       }
-      if (!picked) {
+      if (!picked.length) {
         result = '倉庫裡沒有' + (targetCrop ? targetCrop.name : '設定的作物');
         return;
       }
@@ -704,16 +740,25 @@
         result = '確認視窗異常';
         return;
       }
-      // 要留雜草給堆肥桶：先把雜草數量調成「庫存 − 保留量」並回讀驗證；失敗就不賣（finally 會按取消），之後一段時間賣出不帶雜草
-      if (weedKeep > 0 && sellWeeds && isSellWeed('weed')) {
-        const adj = adjustWeedQty(g, weedStock - weedKeep);
+      // 要留雜草給堆肥桶、留作物給加工廠：先把那幾列調成「庫存 − 保留量」並回讀驗證；失敗就不賣（finally 會按取消）。
+      // 保留量在這時候才算（開視窗的這幾秒裡，遊戲的「自動處理」可能又接了一張單）
+      const keep = {};
+      for (const id of picked) {
+        const n = id === 'weed' ? weedKeep : facKeep(g, id);
+        if (n > 0) keep[id] = n;
+      }
+      if (Object.keys(keep).length) {
+        const adj = adjustSellQty(g, keep);
         if (!adj.ok) {
-          result = adj.why + '，這次不賣；之後 10 分鐘賣出不帶雜草';
-          weedSellOffUntil = Date.now() + 600000;
+          result = adj.why + '，這次不賣';
+          if (keep.weed) {
+            result += '；之後 10 分鐘賣出不帶雜草';
+            weedSellOffUntil = Date.now() + 600000;
+          }
           return;
         }
       }
-      ok.click(); // 確認視窗預設是每項全數賣出（雜草的保留量上面已經調好）
+      ok.click(); // 確認視窗預設是每項全數賣出（要保留的上面已經調好）
       await sleep(400);
     } finally {
       // 收尾：確認視窗若還在就取消；倉庫視窗是我們開的就關掉
@@ -2341,14 +2386,14 @@
     if (unaffordable > 0) {
       const need = seed.seedCost + CONFIG.minCoinsAfterPlant;
       const have = Math.floor(S.player.coins);
-      const stock = targetStock(S);
+      const stock = sellableStock(g); // 要留給加工廠的不算
       if (CONFIG.autoSell && CONFIG.sellWhenCantPlant && stock > 0) {
         wantSell = true; // 金幣不夠買種子：先把倉庫裡的設定作物賣掉換錢，不等倉庫快滿
         hints.push('金幣不夠播種（要 ' + need + '，有 ' + have + '），先賣出' + targetCrop.name);
       } else {
         hints.push(
           '金幣不夠播種（要 ' + need + '，有 ' + have + '）' +
-            (stock > 0 ? '' : '，倉庫也沒有可賣的' + targetCrop.name)
+            (stock > 0 ? '' : targetStock(S) > 0 ? '，倉庫的' + targetCrop.name + '都要留給加工廠' : '，倉庫也沒有可賣的' + targetCrop.name)
         );
       }
     }
@@ -3505,6 +3550,7 @@
       selectedSeed: S.sel.seed,
       targetCrop: targetCrop ? targetCrop.id : null,
       storage: { used: info.used, cap: info.cap, free: info.free },
+      keptForFactory: targetCrop ? facKeep(g, targetCrop.id) + facKeep(g, 'org_' + targetCrop.id) : 0, // 設定作物裡要留給加工廠訂單、生產單的
       weedStock: (S.inv && S.inv.weed) || 0, // 倉庫裡的雜草（賣出設定作物時一併賣掉）
       maps: { total: S.maps.length, current: S.cur + 1, mode: CONFIG.islandMode, home: homeIsland === null ? null : homeIsland + 1 },
       islands: islandsInfo(g), // 每座島的概況與「現在有沒有事做」
@@ -3797,6 +3843,7 @@
       bool('autoSell', '自動賣出', '倉庫快滿時，開倉庫賣掉設定的作物（含有機版）。關閉＝完全不自動賣。'),
       num('sellWhenFreeAtMost', '剩幾格空位就賣', '倉庫剩餘空位 ≤ 這個數就開始賣出（只賣設定的作物與它的有機版）。', 0, 1000, '格'),
       bool('sellWhenCantPlant', '沒錢買種子時先賣', '有空田、但金幣不夠買種子時，直接賣掉倉庫裡設定的作物換錢，不等倉庫快滿。'),
+      bool('keepForOrders', '留下加工廠要用的作物', '賣設定的作物時，留下加工廠接了的訂單、排了的生產單還要用的份，其餘照賣。「持續生產」的生產單不算（遊戲也不替它保留）。關閉＝全部賣掉，那些訂單可能會缺貨。'),
       num('sellRetryMs', '賣不出去的重試間隔', '賣不出東西（倉庫裡沒有設定的作物…）時，隔多久才再試一次。', 1000, 3600000, SECS),
       bool('sellWeedsWithCrops', '賣作物時一併賣雜草', '賣出設定的作物時，倉庫裡的雜草（1 金幣一個）也一起賣掉。雜草在倉庫裡沒有數量上限。'),
     ]],

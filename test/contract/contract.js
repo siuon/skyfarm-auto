@@ -487,6 +487,15 @@ module.exports = {
         'if (!r.on || r.q <= 0) continue; const got = invTake(id, r.q);',
       ],
     },
+    {
+      name: '加工廠保留量（2.72.5 起）：__farm2725.avail().raw(id)＝庫存 − 生產單要用的 − 訂單保留的（賣作物時留給加工廠靠這個；作物的庫存就是 S.inv）',
+      game: [
+        'avail: () => fAvail194(fac270c())',
+        "raw: k => Math.max(0, (k === 'coal' ? fRawStock194('coal') : fRawStock194(k)) - (fJobRes194(F)[k] || 0) - (R.tot[k] || 0) - (used[k] || 0))",
+        'return (S.inv && S.inv[id]) || 0; }',
+        "const F = S.fac270; if (F && F.ord",
+      ],
+    },
     { name: '收成放不下時跳「農產倉庫滿了」視窗', game: ['農產倉庫滿了'] },
     { name: '倉庫視窗的標題是「倉庫」', game: ["openModal('倉庫'", "title === '倉庫'"] },
   ],
