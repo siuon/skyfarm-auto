@@ -1,4 +1,4 @@
 {
-  "payload": "{\"name\":\"skyfarm-auto\",\"version\":\"0.37.0\",\"commit\":\"c8f07a8e608291ec6b27f82654c3b2221c582333\",\"file\":\"skyfarm-auto.js\",\"sha256\":\"a60e82b826b428ddaf749ee8f797b9ce11ce2df653f3e26ef3f1f75f928bd3bb\",\"signedAt\":\"2026-12-25T19:09:53.718Z\"}",
-  "sig": "R9kpoGECvTEEwRU2A18JR1FZBAH1eKguFkaUgVRCDj29LOWz5hj8cKCfqVslI6N+gMzvEo2L0tlt7mvpKt1jtQ=="
+  "payload": "{\"name\":\"skyfarm-auto\",\"version\":\"0.38.0\",\"commit\":\"3d45f5f47bb32a743938952be9bf13e4c828e9e8\",\"file\":\"skyfarm-auto.js\",\"sha256\":\"a8020f510be79907d373ec42a06a7fec6b8e054dad9060c55f9d86ac952f5e70\",\"signedAt\":\"2026-12-26T17:57:38.360Z\"}",
+  "sig": "WMS9spsnvNEOiIaX7PSZ4eSBZ0qTz8ctyPoCyTzP/bOUeSMW2SADsQxNC8CjyVzSlxvRovLEx0wtIxGp9BopJQ=="
 }
