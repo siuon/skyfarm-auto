@@ -254,6 +254,15 @@ test('設定 meteor272：每顆隕石噴碎塊、碎塊放在地上不會消失�
   assert.ok(!CFG.items.meteor_shard, '不佔農產倉庫，所以倉庫滿了也能撿');
 });
 
+test('設定 onsen277：硫磺每 8 小時結一次、最多存 3 次、放建材小屋（說明文字靠這些）', () => {
+  const O = CFG.onsen277 && CFG.onsen277.sulfur;
+  assert.equal(O.item, 'sulfur');
+  assert.equal(O.seconds, 28800);
+  assert.equal(O.keepRounds, 3);
+  assert.equal(CFG.items.sulfur.store, 'material_shed');
+  assert.ok(CFG.decos.onsen);
+});
+
 test('設定 rats：9 級起、倉庫與垃圾站各有老鼠上限、點老鼠 3 下抓 1 隻（腳本點畫面上的老鼠）', () => {
   const R = CFG.rats;
   assert.ok(R && isNum(R.startLevel) && R.startLevel >= 1, '老鼠從幾級開始');

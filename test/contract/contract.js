@@ -63,6 +63,7 @@ module.exports = {
     { prefix: 'button[data-oe2543="tile"]', game: ['data-oe2543="tile"'] }, // 「這一格有：」選單
     { prefix: 'button[data-ck248="feed"]', game: ['data-ck248'] }, // 餓了的雞鴨小選單
     { prefix: 'button[data-m61="', game: ['data-m61'] }, // 機器小選單
+    { prefix: 'button[data-on277="take"]', game: ['<button data-on277="${id}"', "o.push(['take',"] }, // 溫泉小選單的「收硫磺」
     { prefix: '#maps button[data-map="', game: ['id="maps"', 'data-map='] }, // 右側「農場 N」切島按鈕（多座島）
     { prefix: '#modalBody .sw84 button[data-sw84]', game: ['sw84', 'data-sw84'] }, // 重型機器人「要換耗材」卡片的按鈕
     { prefix: '#modalBody .sw84', game: ["box.className = 'pcard span2 sw84'"] },
@@ -420,6 +421,26 @@ module.exports = {
         'if (RT.osel277){ oselTap277(M, x, y); return true; }',
         "RT.osel277 = null; osel277(); if (a === 'lift' && G.cells.size) lift277(M, [...G.cells], G.first); else toast('已取消多選'); });",
         "if (e.key === 'Escape' && RT.osel277){ RT.osel277 = null; osel277();",
+      ],
+    },
+    {
+      name: '溫泉的硫磺（2.77 起）：S.on277.q 是結好的份數；收成工具點溫泉格跳小選單，按 data-on277="take" 收進那座島的建材小屋，收不下的留著',
+      game: [
+        "if (['hand', 'build', 'deco', 'fish'].includes(tool)){ onMenu277(M, k, T, x, y, false); return true; }",
+        "q = Math.floor(on277().q), L = pllAt56(M, k), o = []; RT.pick53 = { mi: S.cur, k, hl: 'obj' };",
+        "if (!mv && info277().n) o.push(['take', q ? `收硫磺（${q} 份）` : '收硫磺', 'ui_mat_sulfur', () => take277(cx, cy), q ? '' : '還沒結出來']);",
+        '<button data-on277="${id}" class="${why ? \'off61\' : \'\'}">',
+        "const n = addMat84(I.mi, 'sulfur', q);",
+        'o.q -= n;',
+        'window.__farm277o = { info: () => info277(),',
+        'I.cells = [...I.set].sort(',
+      ],
+    },
+    {
+      name: '建材小屋（__farm243）：shedOf84(島) 有沒有小屋、room84(島) 剩幾份空位',
+      game: [
+        'window.__farm243 = { buyRobot: (k, i) => buyRobot(k, i), fleet: k => fleet(k), shedOf84, cap84, used84, room84,',
+        'const room84 = mi => Math.max(0, cap84(mi) - used84(mi));',
       ],
     },
     {

@@ -3,7 +3,7 @@
  *
  * 由 Tampermonkey 透過 @require 載入（設定見 skyfarm-auto.loader.user.js）。
  *
- * 功能（0.38.1）：
+ * 功能（0.39.0）：
  *   - Alt+Shift+S：跳出輸入框，輸入「這次要自動種植的作物」（中文名稱或代號皆可）
  *   - Alt+Shift+A：開啟／關閉自動功能（每次載入頁面一律預設 OFF，不會記住 ON）；
  *                  還沒設定作物就按開啟時，會先跳出輸入框，確認後才開始
@@ -111,6 +111,8 @@
  *      21. 地上的隕石碎塊（主島 4 塊地開完後，隕石落下時噴出來的）→ 用收成工具點一下撿起來（CONFIG.autoPickShards，預設開；免費、不佔農產倉庫，蓋橋墩用）。
  *          還沒落地的（動畫還沒播、正在飛）絕不點：那時候點下去會變成那一格的別的動作。
  *      22. 賣設定的作物時，留下加工廠接了的訂單、排了的生產單還要用的份（CONFIG.keepForOrders，預設開）；其餘照賣。
+ *      23. 溫泉結出來的硫磺 → 點溫泉、按小選單的「收硫磺」，收進那座島的建材小屋（CONFIG.autoCollectSulfur，預設開；免費、不佔農產倉庫，不會賣）。
+ *          建材小屋是木材、石頭、礦石共用的，塞滿了清地形機器人會停工，所以收完至少留 CONFIG.sulfurKeepFree 份空位，不夠就先不收。
  *       你在加工廠或練習場裡時整個暫停：遊戲這時會把「點格子」改送給加工廠，回到農場就繼續。
  *       你正在搬東西、多選溫泉／魚池／溫室、拿著水底燈或生長燈時也整個暫停（見 HOLDING）：這時點格子會變成選取、放下或取消。
  *       遊戲 2.72 起小選單剛跳出來 350 毫秒內點不算：腳本點小選單按鈕前都先等過（popReady）。
@@ -150,7 +152,7 @@
   'use strict';
 
   const NAME = 'SkyFarmAuto';
-  const VERSION = '0.38.1';
+  const VERSION = '0.39.0';
   const BADGE_ID = 'skyfarm-auto-badge';
   const PANEL_ID = 'skyfarm-auto-panel';
   const SETTINGS_PANEL_ID = 'skyfarm-auto-settings-panel';
@@ -231,6 +233,8 @@
     releaseLowBugs: true, // 抓到的昆蟲不是最高稀有度（珍稀）就直接放生，不放進飼育箱；關掉＝不分稀有度都放飼育箱
     autoPickSpecimens: true, // 放生的昆蟲死掉後有機會在地上留下遺體（24 小時後消失）：用「收成」工具撿起來做成標本（免費、不佔農產倉庫）；飼育箱裡死掉的也一樣（不會消失，要打開箱子點牠）
     autoPickShards: true, // 隕石落下時噴在地上的隕石碎塊：用「收成」工具撿起來（免費、不佔農產倉庫，不撿也不會消失；蓋橋墩用）
+    autoCollectSulfur: true, // 溫泉每 8 小時結一次的硫磺（最多存 3 次，滿了就不再結）：收進那座島的建材小屋（免費、不佔農產倉庫，不會賣）
+    sulfurKeepFree: 50, // 收完硫磺，建材小屋至少要還剩這麼多空位；小屋和木材、石頭、礦石共用，滿了清地形機器人會停工
     petFoodLowPerPet: 4, // 狗（貓）飼料的庫存低於「狗（貓）的隻數 × 這個數」，或有狗（貓）餓著，就補貨
     petFoodTargetPerPet: 10, // 補貨補到每隻這麼多份（一次買 10 份，一次最多買 5 次）
     minCoinsAfterBuyPetFood: 100, // 買飼料後至少要剩多少金幣
@@ -289,7 +293,7 @@
 
   const newStats = () => ({
     harvest: 0, plant: 0, water: 0, pest: 0, pick: 0, sellRuns: 0,
-    clean: 0, fruit: 0, fish: 0, machine: 0, feed: 0, honey: 0, meat: 0, parts: 0, hops: 0, petFood: 0, fert: 0, rat: 0, groom: 0, chase: 0, rescue: 0, dump: 0, bug: 0, bugFree: 0, specimen: 0, mushroom: 0, truffle: 0, shard: 0,
+    clean: 0, fruit: 0, fish: 0, machine: 0, feed: 0, honey: 0, meat: 0, parts: 0, hops: 0, petFood: 0, fert: 0, rat: 0, groom: 0, chase: 0, rescue: 0, dump: 0, bug: 0, bugFree: 0, specimen: 0, mushroom: 0, truffle: 0, shard: 0, sulfur: 0,
   });
   let stats = newStats();
   const wetting = new Set(); // 正在澆到目標濕度的格子（避免在門檻附近來回澆）
@@ -584,6 +588,25 @@
   }
   // 橡樹下的松露（遊戲 2.71 起）：T.tf271。這時候不管用什麼工具點那棵橡樹，遊戲都先撿松露、不做別的事。
   const hasTruffle = (T) => !!T && T.t === 'deco' && T.id === 'oak' && !!T.tf271;
+
+  // 溫泉的硫磺（遊戲 2.77 起）：S.on277.q 是結好還沒收的份數（會有小數，只能收整數份），一座農場只有一池連著噴氣孔的溫泉。
+  // 收下來放進溫泉那座島的建材小屋；小屋和木材、石頭、礦石共用，滿了清地形機器人會停工，所以收完要留 sulfurKeepFree 份空位。
+  // 回傳 null＝沒有可以收的（或不在這座島）；{ k, q }＝點哪一格、有幾份；{ why }＝有硫磺但先不收的原因。只讀，不動遊戲資料
+  function sulfurJob(g, mi) {
+    const q = Math.floor((g.S.on277 && g.S.on277.q) || 0);
+    if (!CONFIG.autoCollectSulfur || !(q >= 1)) return null;
+    try {
+      const I = window.__farm277o.info();
+      const k = I.mi === mi ? I.cells[0] : null;
+      const T = k ? g.S.maps[mi].tiles[k] : null;
+      if (!T || T.t !== 'deco' || T.id !== 'onsen') return null;
+      const shed = window.__farm243;
+      if (!shed.shedOf84(mi)) return { why: '這座島沒有建材小屋' };
+      const room = shed.room84(mi);
+      if (!(room - q >= CONFIG.sulfurKeepFree)) return { why: '建材小屋只剩 ' + room + ' 份空位（要保留 ' + CONFIG.sulfurKeepFree + ' 份）' };
+      return { k, q };
+    } catch (e) { return null; } // 遊戲沒有這些介面（舊版、改版）：不收
+  }
 
   // 倉庫裡設定的作物（含有機版）有幾個
   const targetStock = (S) =>
@@ -2013,7 +2036,9 @@
         continue;
       }
       const mine = !!g.RT && !!g.RT.pick53 && g.RT.pick53.k === k;
-      const btn = mine && want && want !== 'feed' ? pop.querySelector('button[data-m61="' + want + '"]') : null;
+      let btn = null;
+      if (mine && want === 'sulfur') btn = pop.querySelector('button[data-on277="take"]'); // 溫泉：只按「收硫磺」
+      else if (mine && want && want !== 'feed') btn = pop.querySelector('button[data-m61="' + want + '"]');
       if (btn && !btn.classList.contains('off61')) {
         await popReady(g);
         btn.click();
@@ -2431,6 +2456,14 @@
       }
     }
 
+    // 溫泉的硫磺：點溫泉、按小選單的「收硫磺」（進建材小屋，不佔農產倉庫）
+    const sulfur = sulfurJob(g, mi);
+    if (sulfur && sulfur.why && !dry) hints.push('溫泉的硫磺先不收：' + sulfur.why);
+    if (sulfur && sulfur.k) {
+      const cds = cooldown.get(ck(sulfur.k));
+      if (!(cds && cds.until > now)) pickups.push([sulfur.k, 'sulfur']);
+    }
+
     // 地上的昆蟲遺體：撿起來做成標本（不佔農產倉庫）
     const specimens = [];
     if (CONFIG.autoPickSpecimens) {
@@ -2653,6 +2686,12 @@
       }
       // 隕石碎塊：現在確實還在那一格、而且已經落地（不然點下去會變成別的動作）
       if (kind === 'shard' && (S.sel.tool !== 'hand' || !shardTileOk(g, T0) || !shardLanded(g, mi, k))) continue;
+      // 硫磺：現在確實還收得下，而且還是同一格溫泉（只用「收成」工具，其他工具點溫泉的意思不一樣）
+      if (kind === 'sulfur') {
+        const sj = S.sel.tool === 'hand' ? sulfurJob(g, mi) : null;
+        if (!sj || sj.k !== k) continue;
+        before.sulfur = sj.q;
+      }
       if ((kind === 'weed' || kind === 'weedball' || kind === 'debris') && (!T0 || T0.t !== kind)) continue;
       // 扶正：一定要是「澆水」工具（收成／移除／收回工具對裝飾的意思都不一樣），而且那格現在確實還歪著、倒著
       if ((kind === 'tilt' || kind === 'fence') && S.sel.tool !== 'water') break;
@@ -2685,7 +2724,7 @@
       if (!tapMap(g, x, y)) break; // 抓到昆蟲、放不進飼育箱：視窗留給玩家選，這一格沒做成也不算失敗
       done += 1;
       // 點完如果跳出小選單（機器選單、沿邊柵欄的「這一格有：」、餓了的雞的「餵食」）：處理掉，不留著卡住自己
-      await settlePopup(g, k, kind === 'mcollect' ? 'collect' : kind === 'mload' ? 'load' : kind === 'feed' ? 'feed' : null);
+      await settlePopup(g, k, kind === 'mcollect' ? 'collect' : kind === 'mload' ? 'load' : kind === 'feed' ? 'feed' : kind === 'sulfur' ? 'sulfur' : null);
 
       // 以動作後的狀態確認是否真的成功（金幣不夠、剛噴農藥、雨水用完、倉庫放不下等情況不會算進去）
       const T = M.tiles[k];
@@ -2707,6 +2746,7 @@
       else if (kind === 'weed' || kind === 'weedball' || kind === 'debris') ok = !T || T.t !== kind;
       else if (kind === 'specimen') ok = deadBugsAt(g, mi, x, y) < before.dead;
       else if (kind === 'shard') ok = !shardLies(g, mi, k);
+      else if (kind === 'sulfur') ok = Math.floor(S.on277.q) < before.sulfur;
       else if (kind === 'tilt') ok = !T || T.t !== 'deco' || !T.tilt;
       else if (kind === 'fence') ok = !T || T.t !== 'deco' || !T.fallen;
       else if (kind === 'pool') {
@@ -2738,6 +2778,8 @@
           stats.specimen += before.dead; // 同一格的遺體一次全部做成標本
         } else if (kind === 'shard') {
           stats.shard += 1;
+        } else if (kind === 'sulfur') {
+          stats.sulfur += 1;
         } else if (kind === 'honey') {
           stats.honey += 1;
         } else if (kind === 'mushroom') {
@@ -3374,7 +3416,7 @@
         '果樹 ' + stats.fruit + '｜魚池 ' + stats.fish + '｜機器 ' + stats.machine + '｜雜物 ' + stats.clean +
           '｜餵食 ' + stats.feed
       );
-      lines.push('蜂蜜 ' + stats.honey + '｜出貨 ' + stats.meat + '｜換耗材 ' + stats.parts + '｜寵物飼料 ' + stats.petFood + '｜施肥 ' + stats.fert + '｜抓老鼠 ' + stats.rat + '｜梳毛 ' + stats.groom + '｜趕天敵 ' + stats.chase + '｜救護 ' + stats.rescue + '｜倒垃圾 ' + stats.dump + '｜昆蟲 ' + stats.bug + '｜放生 ' + stats.bugFree + '｜標本 ' + stats.specimen + '｜收菇 ' + stats.mushroom + '｜松露 ' + stats.truffle + '｜隕石碎塊 ' + stats.shard);
+      lines.push('蜂蜜 ' + stats.honey + '｜出貨 ' + stats.meat + '｜換耗材 ' + stats.parts + '｜寵物飼料 ' + stats.petFood + '｜施肥 ' + stats.fert + '｜抓老鼠 ' + stats.rat + '｜梳毛 ' + stats.groom + '｜趕天敵 ' + stats.chase + '｜救護 ' + stats.rescue + '｜倒垃圾 ' + stats.dump + '｜昆蟲 ' + stats.bug + '｜放生 ' + stats.bugFree + '｜標本 ' + stats.specimen + '｜收菇 ' + stats.mushroom + '｜松露 ' + stats.truffle + '｜隕石碎塊 ' + stats.shard + '｜收硫磺 ' + stats.sulfur);
       if (islandLine) lines.push(islandLine);
       // 上一次真的做成事的時間：數字不動、又一直很久以前，就是停住了，看下一行的原因
       lines.push(lastActionAt ? '上次動作：' + fmtSec((Date.now() - lastActionAt) / 1000) + '前' : '開啟後還沒做成任何事');
@@ -3588,6 +3630,7 @@
       hives,
       mushrooms,
       shardsOnGround: S.met272 && Array.isArray(S.met272.gnd) ? S.met272.gnd.length : 0, // 地上還沒撿的隕石碎塊
+      sulfurWaiting: Math.floor((S.on277 && S.on277.q) || 0), // 溫泉結好還沒收的硫磺份數
       machines,
       animals,
       autoBuyFeedSetting: !!(S.settings && S.settings.autoBuyFeed),
@@ -3898,6 +3941,8 @@
       bool('releaseLowBugs', '珍稀以下的昆蟲直接放生', '抓到普通、稀有的昆蟲就自動放生，只有最高稀有度（珍稀）才放進飼育箱。抓到的當下就記進圖鑑了，放生不會少。二十八星瓢蟲也會放生，牠會啃附近的茄科作物（收成變 8 折）。關掉的話不分稀有度都放飼育箱。'),
       bool('autoPickSpecimens', '自動撿昆蟲遺體做成標本', '放生的昆蟲壽命到了，有一半機會在地上留下遺體，24 小時後消失。自動撿起來做成標本，不花錢、不佔農產倉庫。落在建物、機器、鐵軌、柵欄門上的不撿。飼育箱裡死掉的也會撿：畫面會打開飼育箱一下，撿完就關掉。'),
       bool('autoPickShards', '自動撿隕石碎塊', '主島 4 塊地都開完後，每個月會落 1～2 顆隕石，每顆噴 12 塊碎塊到主島（或隕石小島）的地上，蓋橋墩用。自動撿起來，不花錢、不佔農產倉庫。隕石要先看過落下的動畫（在快報卡按「親眼見證」），碎塊落地後才撿得到。'),
+      bool('autoCollectSulfur', '自動收溫泉的硫磺', '溫泉每 8 小時結一次硫磺，最多存 3 次，滿了就不再結。自動收進溫泉那座島的建材小屋，不花錢、不佔農產倉庫，也不會幫你賣。那座島沒有建材小屋就不收。'),
+      num('sulfurKeepFree', '收硫磺要保留的建材小屋空位', '收完建材小屋至少要還剩這麼多空位才收。小屋和木材、石頭、礦石共用，滿了清地形的機器人會停工。', 0, 100000, '份'),
       num('petFoodLowPerPet', '補貨低水位（每隻／每箱幾份）', '狗、貓、鳥的飼料庫存低於「隻數 × 這個數」、昆蟲果凍低於「飼育箱數 × 這個數」，或有餓著的就補貨。不能大於補貨目標。', 1, 100, '份'),
       num('petFoodTargetPerPet', '補貨目標（每隻／每箱幾份）', '補貨補到每隻（每箱）這麼多份（一次買 10 份、一次最多買 5 次）。不能小於低水位。', 1, 100, '份'),
       num('minCoinsAfterBuyPetFood', '買寵物飼料後至少保留金幣', '買完金幣要還有這麼多才買。', 0, 10000000, '金幣'),

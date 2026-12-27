@@ -437,6 +437,18 @@ function attachWorld(env, o = {}) {
       showPopup([['button[data-oe2543="tile"]', mkBtn('oe2543', 'tile', () => { world.efSkip = true; try { actCore(x, y); } finally { world.efSkip = false; } })]], k);
       return;
     }
+    // 溫泉（官方 onTap277／onMenu277）：收成工具點溫泉格跳小選單；「收硫磺」照建材小屋的空位收，收不下的留著
+    if (T && T.t === 'deco' && T.id === 'onsen' && tool === 'hand') {
+      const q = Math.floor(S.on277.q), H = o.onsen;
+      showPopup([
+        ['button[data-on277="take"]', mkBtn('on277', 'take', () => {
+          const n = o.sulfurBroken ? 0 : Math.min(q, H.room);
+          if (n > 0) { S.on277.q -= n; H.room -= n; world.sulfur += n; }
+        }, q < 1 || !!o.sulfurOff)],
+        ['button[data-on277="multi"]', mkBtn('on277', 'multi', () => { RT.osel277 = { mi: S.cur, first: k, cells: new Set([k]) }; })],
+      ], k);
+      return;
+    }
     if (T && T.t === 'building' && T.id === 'trash_station' && (tool === 'hand' || tool === 'seed')) {
       if (trucksHereFake(S.cur) && !o.dumpOpensPanel) { // o.dumpOpensPanel：點的那一刻遊戲認為車不在（開面板）
         if (o.dumpBroken) return;
@@ -1082,6 +1094,16 @@ function attachWorld(env, o = {}) {
   world.facUse = o.facUse || {};
   if (o.facUse) S.fac270 = { ord: { list: [], wait: [] }, o: {} };
   if (!o.noFacApi) win.__farm2725 = { avail: () => { world.availCalls = (world.availCalls || 0) + 1; if (o.facBroken) throw new Error('壞掉'); return { raw: (id) => Math.max(0, (S.inv[id] || 0) - (world.facUse[id] || 0)) }; } };
+  // 溫泉與建材小屋（官方 __farm277o.info、__farm243）：o.onsen = { mi, cells, q, shed: 有沒有小屋, room: 小屋剩幾份空位 }
+  world.sulfur = 0; // 收進小屋的硫磺
+  if (o.onsen) {
+    o.onsen = Object.assign({ mi: 0, cells: ['4,4', '4,5'], q: 0, shed: true, room: 500 }, o.onsen);
+    world.onsen = o.onsen;
+    S.on277 = { q: o.onsen.q, at: 0, cap: 0, kinds: {} };
+    for (const k of o.onsen.cells) S.maps[o.onsen.mi].tiles[k] = { t: 'deco', id: 'onsen' };
+    if (!o.noOnsenApi) win.__farm277o = { info: () => ({ mi: o.onsen.mi, cells: o.onsen.cells, n: o.onsen.cells.length }) };
+    if (!o.noShedApi) win.__farm243 = { shedOf84: (mi) => (o.onsen.shed && mi === o.onsen.mi ? { k: '9,9' } : null), room84: () => o.onsen.room };
+  }
   if (!o.noShardApi) win.__farm272c = { state: (k) => shardState(k) };
   if (!o.noTruckApi) win.__farm2688 = { trucksHere65: (mi) => trucksHereFake(mi) };
   return world;
