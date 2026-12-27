@@ -414,6 +414,29 @@ module.exports = {
       ],
     },
     {
+      name: '多選溫泉（2.77 起）：RT.osel277 有值時點格子一律變成選溫泉格，切換工具不會結束；拿起、取消、Esc 才清掉',
+      game: [
+        'if (onTap277(M, x, y, k, T, tool, cx, cy)) return;',
+        'if (RT.osel277){ oselTap277(M, x, y); return true; }',
+        "RT.osel277 = null; osel277(); if (a === 'lift' && G.cells.size) lift277(M, [...G.cells], G.first); else toast('已取消多選'); });",
+        "if (e.key === 'Escape' && RT.osel277){ RT.osel277 = null; osel277();",
+      ],
+    },
+    {
+      name: '拿著燈、多選魚池與溫室、搬移溫室／軌道／採集點／柵欄／垃圾車停車場：點格子先給它們（輔助看到就暫停）',
+      game: [
+        'if (RT.plmv56){ const g = RT.plmv56; RT.plmv56 = null;',
+        'if (RT.ghmv53){ dropGhLamp53(M, k, x, y); return; }',
+        'if (RT.psel62){ pselTap62(M, x, y); return; }',
+        'if (RT.gsel55){ gselTap55(M, x, y); return; }',
+        "if (RT.gmv){ if (tool === 'move'){ dropGlassMove(M, x, y); return; } RT.gmv = null; updMoveBar(); }",
+        "if (RT.mv246 && tool === 'move'){ moveDo246(M, x, y); return; }",
+        "if (RT.mv247 && tool === 'move'){",
+        'if (RT.mv254){ placeMoved254(M, x, y); return; }',
+        "if (tool === 'move' && RT.padMove){ placePad(x, y); return; }",
+      ],
+    },
+    {
       name: '蝴蝶：T.bf 的 st 不是 adult 就是卵／幼蟲／蛹；寄主作物沒了或枯萎就消失；乾太久會枯萎（成熟的也會）；只有收成工具會先問',
       game: [
         "const young = (T.bf || []).filter(b => b.st !== 'adult');",

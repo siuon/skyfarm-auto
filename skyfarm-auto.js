@@ -3,7 +3,7 @@
  *
  * 由 Tampermonkey 透過 @require 載入（設定見 skyfarm-auto.loader.user.js）。
  *
- * 功能（0.38.0）：
+ * 功能（0.38.1）：
  *   - Alt+Shift+S：跳出輸入框，輸入「這次要自動種植的作物」（中文名稱或代號皆可）
  *   - Alt+Shift+A：開啟／關閉自動功能（每次載入頁面一律預設 OFF，不會記住 ON）；
  *                  還沒設定作物就按開啟時，會先跳出輸入框，確認後才開始
@@ -112,6 +112,7 @@
  *          還沒落地的（動畫還沒播、正在飛）絕不點：那時候點下去會變成那一格的別的動作。
  *      22. 賣設定的作物時，留下加工廠接了的訂單、排了的生產單還要用的份（CONFIG.keepForOrders，預設開）；其餘照賣。
  *       你在加工廠或練習場裡時整個暫停：遊戲這時會把「點格子」改送給加工廠，回到農場就繼續。
+ *       你正在搬東西、多選溫泉／魚池／溫室、拿著水底燈或生長燈時也整個暫停（見 HOLDING）：這時點格子會變成選取、放下或取消。
  *       遊戲 2.72 起小選單剛跳出來 350 毫秒內點不算：腳本點小選單按鈕前都先等過（popReady）。
  *       以下三項會用到你的資源，預設關閉，要用請改 CONFIG：
  *          autoWaterTrees（果樹也澆雨水）、autoFeedFish（用倉庫現有的飼料餵魚，不會自動買）、
@@ -149,7 +150,7 @@
   'use strict';
 
   const NAME = 'SkyFarmAuto';
-  const VERSION = '0.38.0';
+  const VERSION = '0.38.1';
   const BADGE_ID = 'skyfarm-auto-badge';
   const PANEL_ID = 'skyfarm-auto-panel';
   const SETTINGS_PANEL_ID = 'skyfarm-auto-settings-panel';
@@ -344,6 +345,26 @@
 
   // 玩家不在農場畫面：加工廠（RT.fac270）或練習場（RT.prac270）
   const awayFromFarm = (g) => !!(g.RT && (g.RT.fac270 || g.RT.prac270));
+
+  // 玩家手上正拿著東西、或正在多選：遊戲用這些旗標記著，每一種都會改變「點格子」的意思。這時整個暫停，不搶玩家的操作：
+  //   osel277、psel62、gsel55：點格子變成加選／取消選取（溫泉的連切換工具都不會結束，點什麼都沒用）
+  //   plmv56、ghmv53：點到魚池、溫泉、溫室格就會把燈裝上去（輔助去收魚就會把玩家的燈裝進那個魚池）
+  //   其餘：輔助一切換工具，玩家的搬移就被取消
+  // 契約測試會核對遊戲裡這一類旗標的完整清單，遊戲多了一種就會失敗。
+  const HOLDING = [
+    ['mv', '你正在搬移物件，暫停中'],
+    ['osel277', '你正在多選溫泉池，暫停中（按「拿起」搬好，或按「取消」就繼續）'],
+    ['psel62', '你正在多選魚池，暫停中（按「拿起」搬好，或按「取消」就繼續）'],
+    ['gsel55', '你正在多選溫室，暫停中（按「拿起」搬好，或按「取消」就繼續）'],
+    ['plmv56', '你拿著魚池水底燈，暫停中（點一格魚池或溫泉放下，或點原本那格取消）'],
+    ['ghmv53', '你拿著溫室生長燈，暫停中（點一格溫室放下，或點原本那格取消）'],
+    ['gmv', '你正在搬移溫室，暫停中'],
+    ['mv246', '你正在搬移軌道，暫停中'],
+    ['mv247', '你正在搬移採集點，暫停中'],
+    ['mv254', '你正在搬移柵欄，暫停中'],
+    ['padMove', '你正在搬移垃圾車停車場，暫停中'],
+  ];
+  const holdingText = (g) => (HOLDING.find(([k]) => g.RT && g.RT[k]) || [])[1] || '';
 
   function storageInfo(g) {
     const used = Object.values(g.S.inv || {}).reduce((a, b) => a + b, 0);
@@ -2560,7 +2581,7 @@
     let done = 0;
     for (const [k, kind, extra] of queue) {
       if (done >= CONFIG.maxActionsPerTick) break;
-      if (awayFromFarm(g)) break; // 做到一半你走進加工廠、練習場：剩下的不做
+      if (awayFromFarm(g) || holdingText(g)) break; // 做到一半你走進加工廠、練習場，或拿起東西、開始多選：剩下的不做
       const [x, y] = k.split(',').map(Number);
       const T0 = M.tiles[k];
       const H0 = hostOf(T0);
@@ -2992,8 +3013,9 @@
       setStatus('等待遊戲載入…');
       return;
     }
-    if (g.RT && g.RT.mv) {
-      setStatus('你正在搬移物件，暫停中'); // 不打擾；放下或取消搬移後會繼續
+    const holding = holdingText(g);
+    if (holding) {
+      setStatus(holding); // 不打擾；放下或取消後會繼續
       return;
     }
     if (awayFromFarm(g)) {

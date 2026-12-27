@@ -56,6 +56,23 @@ for (const { name, game } of contract.behaviors) {
   });
 }
 
+// 遊戲把「玩家手上拿著什麼、正在選什麼」記成 RT.xxx = { …, mi: S.cur, … }。多了一種就會失敗：看它會不會改變點格子的意思，會的話加進腳本的 HOLDING
+test('記著「現在這座島的哪一格」的旗標就是已知的這些；會改變點格子意思的，腳本的 HOLDING 都有', () => {
+  const script = fs.readFileSync(path.join(__dirname, '..', '..', 'skyfarm-auto.js'), 'utf8');
+  const held = ['mv', 'osel277', 'psel62', 'gsel55', 'plmv56', 'ghmv53', 'gmv', 'mv246', 'mv247', 'mv254'];
+  const other = {
+    farmMv53: '付費搬田、果樹：RT.mv 一定同時有值',
+    pick53: '小選單（腳本另外看 #pick53）',
+    tapBase: '最後點的基座',
+    efPrev2543: '柵欄預覽',
+    rln270: '按住滑鼠拉軌道，放開就結束',
+    bfH83: '蝴蝶收成詢問：開著視窗',
+  };
+  const found = new Set([...html.matchAll(/RT\.(\w+) = \{ ?[^}\n]{0,40}?mi: S\.cur\b/g)].map((m) => m[1]));
+  assert.deepEqual([...found].sort(), [...held, ...Object.keys(other)].sort());
+  for (const k of [...held, 'padMove']) assert.ok(script.includes("    ['" + k + "', '你"), '腳本的 HOLDING 少了 ' + k);
+});
+
 test('設定 rules：澆水與動物堆疊上限', () => {
   const R = CFG.rules;
   assert.ok(isNum(R.moistMaxLevel) && R.moistMaxLevel > 0);

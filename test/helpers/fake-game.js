@@ -608,6 +608,10 @@ function attachWorld(env, o = {}) {
     if (RT.fac270) { world.facTaps = (world.facTaps || 0) + 1; return; } // 加工廠畫面（官方 g151）：點格子一律改送給加工廠
     if (doc.body.classList.contains('ui-hide')) return;
     if (world.expand) { world.expandTaps += 1; return; } // 擴地模式：點地圖一律當成「點虛線區塊擴地」，已有的格子什麼都不會發生
+    // 多選溫泉（官方 onTap277）：點什麼都只是加選，切換工具也不會結束
+    if (RT.osel277) { world.heldTaps = (world.heldTaps || 0) + 1; return; }
+    // 拿著魚池水底燈（官方 act56）：點到魚池就裝上去，點別的只跳提示、燈還在手上
+    if (RT.plmv56) { world.heldTaps = (world.heldTaps || 0) + 1; if (T && T.t === 'pool') { world.lampAt = k; RT.plmv56 = null; } return; }
     // 橡樹下的松露（官方 act271c，包在最外層）：除了移除、收回、搬移、建設，任何工具點下去都先撿松露，不做別的
     if (T && T.t === 'deco' && T.id === 'oak' && T.tf271 && !['remove', 'store', 'move', 'build'].includes(S.sel.tool)) {
       if (!o.truffleBroken) deliver([{ id: 'truffle', qty: 1 }], () => { delete T.tf271; });
