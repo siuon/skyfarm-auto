@@ -434,6 +434,14 @@ module.exports = {
       ],
     },
     {
+      name: '農場時間：遊戲每秒補一次（S.lastSim＝補到哪），落後 30 分鐘以上才改成演回憶；輔助用它判斷「剛睡醒、遊戲還沒補」',
+      game: [
+        'setInterval(() => { if (!S) return; simulateTo(Date.now());',
+        'S.lastSim = toMs;',
+        'if (toMs - from >= RCMIN272g){ rcStart272g(from, toMs, (toMs - S.lastSim) / 1000); return; }',
+      ],
+    },
+    {
       name: '溫泉的硫磺（2.77 起）：S.on277.q 是結好的份數；收成工具點溫泉格跳小選單，按 data-on277="take" 收進那座島的建材小屋，收不下的留著',
       game: [
         "if (['hand', 'build', 'deco', 'fish'].includes(tool)){ onMenu277(M, k, T, x, y, false); return true; }",

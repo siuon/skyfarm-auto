@@ -3,7 +3,7 @@
  *
  * 由 Tampermonkey 透過 @require 載入（設定見 skyfarm-auto.loader.user.js）。
  *
- * 功能（0.39.1）：
+ * 功能（0.39.2）：
  *   - Alt+Shift+S：跳出輸入框，輸入「這次要自動種植的作物」（中文名稱或代號皆可）
  *   - Alt+Shift+A：開啟／關閉自動功能（每次載入頁面一律預設 OFF，不會記住 ON）；
  *                  還沒設定作物就按開啟時，會先跳出輸入框，確認後才開始
@@ -116,6 +116,7 @@
  *       你在加工廠或練習場裡時整個暫停：遊戲這時會把「點格子」改送給加工廠，回到農場就繼續。
  *       你正在搬東西、多選溫泉／魚池／溫室、拿著水底燈或生長燈時也整個暫停（見 HOLDING）：這時點格子會變成選取、放下或取消。
  *       遊戲在演「回憶您離開的這段時間」時也整個暫停：農場還停在過去、正在快轉，演完就繼續。
+ *       以上這些暫停，賣東西、買飼料、換耗材…做到一半時也算數：收掉自己開的視窗就停手，之後重做（見 HELD）。
  *       遊戲 2.72 起小選單剛跳出來 350 毫秒內點不算：腳本點小選單按鈕前都先等過（popReady）。
  *       以下三項會用到你的資源，預設關閉，要用請改 CONFIG：
  *          autoWaterTrees（果樹也澆雨水）、autoFeedFish（用倉庫現有的飼料餵魚，不會自動買）、
@@ -153,7 +154,7 @@
   'use strict';
 
   const NAME = 'SkyFarmAuto';
-  const VERSION = '0.39.1';
+  const VERSION = '0.39.2';
   const BADGE_ID = 'skyfarm-auto-badge';
   const PANEL_ID = 'skyfarm-auto-panel';
   const SETTINGS_PANEL_ID = 'skyfarm-auto-settings-panel';
@@ -372,7 +373,24 @@
     ['padMove', '你正在搬移垃圾車停車場，暫停中'],
     ['rc272g', '遊戲正在回憶你離開的這段時間，暫停中（演完就繼續）'],
   ];
-  const holdingText = (g) => (HOLDING.find(([k]) => g.RT && g.RT[k]) || [])[1] || '';
+  // 電腦睡眠醒來時，輔助的計時器可能比遊戲（每秒補一次時間）先跑到：農場落後 30 分鐘以上、但遊戲還沒開始回憶，這時也不能動。
+  // 30 分鐘＝遊戲開始演回憶的門檻（RCMIN272g）；在練習場、加工廠時由 awayFromFarm 處理
+  const CATCH_UP_MS = 30 * 60e3;
+  const lagging = (g) => !awayFromFarm(g) && Date.now() - Number(g.S && g.S.lastSim) >= CATCH_UP_MS;
+  const holdingText = (g) =>
+    (HOLDING.find(([k]) => g.RT && g.RT[k]) || [])[1] || (lagging(g) ? '遊戲還沒補完你離開的這段時間，暫停中' : '');
+
+  // 流程（賣出、買飼料、換耗材、點動物、開飼育箱、按小選單）做到一半才出現上面的狀況：丟出 HELD 停手。
+  // 只有「等待」的時候遊戲才輪得到做事，所以每次等完都檢查（waitFor、pause、popReady）。各流程的 finally 照樣收掉自己開的視窗，
+  // 但不當成失敗（不退避、不清掉「要賣出」），演完、放下之後馬上重做。HELD 由 tick 接住，不會當成錯誤而關掉自動功能。
+  const HELD = { held: true };
+  const stopIfHeld = (g) => {
+    if (g && holdingText(g)) throw HELD;
+  };
+  async function pause(g, ms) {
+    await sleep(ms);
+    stopIfHeld(g);
+  }
 
   function storageInfo(g) {
     const used = Object.values(g.S.inv || {}).reduce((a, b) => a + b, 0);
@@ -682,6 +700,7 @@
   async function waitFor(fn, timeoutMs) {
     const end = Date.now() + timeoutMs;
     for (;;) {
+      stopIfHeld(game());
       const v = fn();
       if (v) return v;
       if (Date.now() >= end) return null;
@@ -728,6 +747,7 @@
   // 無論中途如何結束，只要是我們開的視窗就一定關掉。
   async function sellFlow(g) {
     let opened = false;
+    let confirmed = false; // 按過「確定賣出」了
     let result = '';
     const before = storageInfo(g).used;
     const weedStock = (g.S.inv && g.S.inv.weed) || 0;
@@ -806,10 +826,13 @@
           return;
         }
       }
+      confirmed = true;
       ok.click(); // 確認視窗預設是每項全數賣出（要保留的上面已經調好）
       await sleep(400);
     } finally {
-      // 收尾：確認視窗若還在就取消；倉庫視窗是我們開的就關掉
+      // 收尾：確認視窗若還在就取消；倉庫視窗是我們開的就關掉（流程開始時沒有任何視窗，所以被叫停時開著的就是我們開的）
+      const held = !!holdingText(g);
+      if (held && isModalOpen()) opened = true;
       const cancel = document.querySelector('#ask47 .bs259 #ask47c');
       if (cancel) cancel.click();
       if (opened) {
@@ -817,13 +840,14 @@
         if (close) close.click();
         await sleep(150);
       }
-      needSell = false;
-      const sold = before - storageInfo(g).used;
+      const halted = held && !confirmed; // 還沒賣就被叫停：不算失敗，「要賣出」留著，之後重做（快轉時庫存會自己變，不能拿來算賣了幾件）
+      if (!halted) needSell = false;
+      const sold = halted ? 0 : before - storageInfo(g).used;
       if (sold > 0) {
         stats.sellRuns += 1;
         lastActionAt = Date.now();
         log('賣出 ' + sold + ' 件物品');
-      } else {
+      } else if (!halted) {
         sellBlockedUntil = Date.now() + CONFIG.sellRetryMs;
         if (result) setNote('倉庫快滿但沒有賣出：' + result, 5000);
       }
@@ -1242,14 +1266,14 @@
       if (!at) {
         if (++waits > 15) return { ok: false, why: '老鼠被島上的昆蟲擋住了，等一下再點' };
         taps -= 1;
-        await sleep(150);
+        await pause(g, 150);
         continue;
       }
       const p = hitScreen(api, at);
       if (!p) return { ok: false, why: '算不出老鼠在畫面上的位置' };
       api.tap(p.x, p.y);
       if (ratCountOf(g, mi, job.key) < before) break;
-      await sleep(90);
+      await pause(g, 90);
     }
     const caught = before - ratCountOf(g, mi, job.key);
     if (caught > 0) {
@@ -1300,7 +1324,7 @@
       if (r.ok) {
         critterCd.delete(job.id);
         critterHint = '';
-      } else {
+      } else if (!holdingText(g)) { // 做到一半被叫停不算失敗
         const c = critterCd.get(job.id) || { fails: 0, until: 0 };
         c.fails += 1;
         // 天敵只給 60 秒：很快再試、上限也低；老鼠、梳毛不趕時間，退避得久一點
@@ -1407,7 +1431,8 @@
       lastActionAt = Date.now();
       log('倒垃圾，金幣 ' + (S.player.coins - coins0 >= 0 ? '+' : '') + (S.player.coins - coins0));
     } finally {
-      if (why) {
+      if (why && holdingText(g)) dumpHint = ''; // 點完才開始暫停：垃圾量正在快轉，看不準有沒有倒成，不當成失敗
+      else if (why) {
         dumpBlocked.set(id, Date.now() + DUMP_RETRY_MS);
         dumpHint = why;
       } else {
@@ -1541,7 +1566,7 @@
       }
       // 畫面要先畫出遺體才點得到，所以點之前先等一下；撿到一具，剩下的會往中間補位
       for (let miss = 0; left() > 0 && miss < 10; ) {
-        await sleep(150);
+        await pause(g, 150);
         const cv = mine() ? document.querySelector('#modalBody #ob61') : null;
         if (!cv) break;
         const r = cv.getBoundingClientRect();
@@ -1724,6 +1749,8 @@
         }
       }
     } finally {
+      const held = !!holdingText(g);
+      if (held && isModalOpen()) opened = true; // 進店進到一半被叫停：開著的就是我們開的
       if (clicked && document.getElementById('ask47')) {
         const no = document.querySelector('#ask47 #ask47c');
         if (no) no.click();
@@ -1746,7 +1773,7 @@
         // 這次有買成，只是還沒補夠（一次最多買 5 次、或中途被擋）：不用等，下個週期接著補；沒進展才會暫停
         petFoodBlockedUntil = 0;
         petFoodHint = why;
-      } else {
+      } else if (!held) {
         petFoodBlockedUntil = Date.now() + CONFIG.petFoodRetryMs;
         petFoodHint = why || '寵物飼料還沒補成';
       }
@@ -1840,9 +1867,11 @@
           why = '換耗材跳出了沒預期的確認視窗，已取消';
           break;
         }
-        await sleep(250); // 遊戲會重畫面板，下一輪重新找按鈕
+        await pause(g, 250); // 遊戲會重畫面板，下一輪重新找按鈕
       }
     } finally {
+      const held = !!holdingText(g);
+      if (held && isModalOpen()) opened = true;
       // 我們按了按鈕之後，不能留下沒處理的購買確認視窗（它會讓腳本以為是玩家開的而一直暫停）
       if (clicked && document.getElementById('ask47')) {
         const no = document.querySelector('#ask47 #ask47c');
@@ -1862,7 +1891,7 @@
       if (left === 0) {
         partsBlocked.delete(base);
         partsWhy.delete(base);
-      } else {
+      } else if (!held) {
         // 還有沒換成的（沒備品、金幣不夠、找不到按鈕…）：隔一陣子再試，原因寫在標籤上
         partsBlocked.set(base, Date.now() + CONFIG.partsRetryMs);
         partsWhy.set(base, why || '耗材還沒換成');
@@ -2019,10 +2048,18 @@
     const at = g.RT ? Number(g.RT.pop272) : NaN;
     if (!Number.isFinite(at)) return;
     const wait = POP_GUARD_MS - (performance.now() - at);
-    if (wait > 0) await sleep(Math.min(wait, POP_GUARD_MS));
+    if (wait > 0) await pause(g, Math.min(wait, POP_GUARD_MS));
   }
 
   async function settlePopup(g, k, want) {
+    try {
+      return await settlePopupSteps(g, k, want);
+    } catch (e) {
+      closeCritterPopup(g); // 等的時候被叫停：我們點出來的選單要收掉，不然之後會以為是玩家開的
+      throw e;
+    }
+  }
+  async function settlePopupSteps(g, k, want) {
     for (let i = 0; i < 4; i++) {
       const pop = $('pick53');
       if (!pop || pop.hidden) return true;
@@ -3054,6 +3091,15 @@
   }
 
   async function tick() {
+    try {
+      await tickOnce();
+    } catch (e) {
+      if (e !== HELD) throw e;
+      const g = game();
+      setStatus((g && holdingText(g)) || '暫停中');
+    }
+  }
+  async function tickOnce() {
     const g = game();
     if (!g) {
       setStatus('等待遊戲載入…');
@@ -3211,7 +3257,7 @@
     if (!CONFIG.autoPickSpecimens) boxDeadHint = '';
 
     const r = (await doFields(g, g.S.cur)) || { work: false };
-    if (multi && islandAfter(g, r, plans)) return;
+    if (multi && !holdingText(g)) islandAfter(g, r, plans); // 逐格做到一半被叫停時也不切島
   }
 
   function onTick() {
