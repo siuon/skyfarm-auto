@@ -424,6 +424,16 @@ module.exports = {
       ],
     },
     {
+      name: '回憶（離開超過 30 分鐘再回來）：從開始到「歡迎回來！」蓋板收掉，RT.rc272g 都有值；收掉或「直接進農場」才變回 null',
+      game: [
+        'const RCMIN272g = 30 * 60e3,',
+        'RT.rc272g = R; S.lastSim = from;',
+        'rcHide272g(true, () => { if (RT.rc272g !== R) return; RT.rc272g = null;',
+        'rcEnd2771(el, RT.rc272g, () => { el.hidden = true; then && then(); }); }',
+        'RT.rc272g = null; let dead = 0, bill = null;',
+      ],
+    },
+    {
       name: '溫泉的硫磺（2.77 起）：S.on277.q 是結好的份數；收成工具點溫泉格跳小選單，按 data-on277="take" 收進那座島的建材小屋，收不下的留著',
       game: [
         "if (['hand', 'build', 'deco', 'fish'].includes(tool)){ onMenu277(M, k, T, x, y, false); return true; }",

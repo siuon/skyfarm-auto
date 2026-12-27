@@ -36,6 +36,7 @@ const MUTATIONS = [
   ["硫磺：沒收到也算成功", "ok = Math.floor(S.on277.q) < before.sulfur;", "ok = true;"],
   ["硫磺：不按小選單", " : kind === 'sulfur' ? 'sulfur' : null);", " : null);"],
   ["硫磺：不算進統計", "stats.sulfur += 1;", ""],
+  ["回憶：演回憶時不暫停", "    ['rc272g', '遊戲正在回憶你離開的這段時間，暫停中（演完就繼續）'],\n", ""],
   ['碎塊：預設不撿', "autoPickShards: true,", "autoPickShards: false,"],
   ['碎塊：開關不看', "if (CONFIG.autoPickShards && S.met272", "if (S.met272"],
   ['碎塊：不管落地了沒都排', "|| !shardTileOk(g, M.tiles[k]) || !shardLanded(g, mi, k)) continue;", "|| !shardTileOk(g, M.tiles[k])) continue;"],
