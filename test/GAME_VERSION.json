@@ -1,10 +1,10 @@
 {
-  "version": "2.77.6-8c9a55facc",
-  "configVersion": "2.77.6",
-  "recordedAt": "2026-12-28",
+  "version": "2.77.7-271a8e00d9",
+  "configVersion": "2.77.7",
+  "recordedAt": "2026-12-30",
   "note": "契約測試（test/contract）在這個版號的官方檔案上全部通過；單元測試（test/unit）的假遊戲依此版本的行為撰寫。",
   "previous": {
-    "version": "2.77.5-0193bf0c29",
-    "configVersion": "2.77.5"
+    "version": "2.77.6-8c9a55facc",
+    "configVersion": "2.77.6"
   }
 }
