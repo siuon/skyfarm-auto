@@ -98,6 +98,16 @@ test('靜態檢查：照顧工具只有兩個選項（捉蟲 catch、有機肥 o
   assert.ok(uses >= 2 && uses <= 12, 'organic_fert 的用法要有限（庫存、閘）：' + uses);
 });
 
+test('靜態檢查：匯入鐵軌規劃只能按這幾個按鈕，沒有「拆除」「搬移」，也不會把檔案的文字放進選擇器', () => {
+  const menu = /const RAIL_MENU = \{([\s\S]*?)\n  \};/.exec(code)[1];
+  assert.deepEqual([...menu.matchAll(/'(button\[[^']*)'/g)].map((m) => m[1]), [
+    'button[data-r246="rstore"]', 'button[data-c247="store"]', 'button[data-r246="cut:', 'button[data-r246="link:', 'button[data-sj251="', 'button[data-r246="',
+  ]);
+  assert.deepEqual([...new Set([...menu.matchAll(/op\.(\w+)/g)].map((m) => m[1]))].sort(), ['b', 'id', 'on'], '選擇器只用程式自己算的方向與品項');
+  assert.equal((code.match(/ensureToolIs\(g, 'build'\)/g) || []).length, 1, '「建設」工具只有匯入鐵軌規劃會拿');
+  assert.equal((code.match(/runRailJob\(/g) || []).length, 2, '只有按「開始排設」會動工（定義一處、呼叫一處）');
+});
+
 test('靜態檢查：機器小選單只會按我們指定的按鈕（collect / load），不會有寫死的 upgrade', () => {
   const m = code.match(/data-m61="/g) || [];
   assert.equal(m.length, 1, '只有一處組出 data-m61 選擇器，值由呼叫端傳入');

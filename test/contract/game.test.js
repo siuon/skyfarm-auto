@@ -80,6 +80,15 @@ test('設定 forest279：每種木材樹都有樹苗價錢、生長時間、木�
   assert.deepEqual(CFG.ui.trayTabs.seed.find((t) => t.id === 'timber').ids.slice().sort(), Object.keys(trees).sort());
 });
 
+test('設定 terrain245～247：軌道、待命站、通行板、採集點的價格與解鎖等級都在；四個都在「建設 → 鐵道」分頁（匯入鐵軌規劃）', () => {
+  const R = CFG.terrain245.rail;
+  for (const k of ['cost', 'stone', 'costNoStone', 'unlockLevel']) assert.ok(isNum(R[k]), 'rail.' + k);
+  for (const o of [CFG.terrain246.crossing, CFG.terrain246.station, CFG.terrain247.point]) assert.ok(o.name && isNum(o.cost) && isNum(o.unlockLevel));
+  assert.ok(CFG.decos.rail.name && isNum(CFG.rules.blockSize));
+  const ids = CFG.ui.trayTabs.build.find((t) => t.id === 'rail').ids;
+  for (const id of ['rail', 'rail_cross', 'rail_station', 'collect_point']) assert.ok(ids.includes(id), id);
+});
+
 test('設定 achievements：每種作物剛好一個成就，四階叫銅／銀／金／白金（輸入建議標的獎牌）', () => {
   const A = CFG.achievements;
   for (const id of Object.keys(CFG.crops)) {

@@ -749,6 +749,7 @@ function attachWorld(env, o = {}) {
     if (o.askBs259) doc.q1('#ask47 .bs259', new FakeEl(doc, 'div')); // 模擬：跳出的其實是賣出確認視窗
     world.askYes = yes; world.askNo = no; world.askNoAskBox = chk;
   }
+  world.askBuy = askBuy;
   // 官方 stepPartsAutoFit：倉庫有備品就替「不是手動換」的機器人自動換上（重型機器人不會）
   function fitPartsNow() {
     for (const kind of Object.keys(S.fleet)) {

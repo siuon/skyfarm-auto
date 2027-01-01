@@ -25,6 +25,9 @@ module.exports = {
 
   // 腳本用的選擇器。prefix＝程式碼裡字面值的開頭（有用變數組字的只列到變數之前）
   selectors: [
+    { prefix: '#trayTabs button[data-tab="rail"]', game: ['data-tab="${c.id}"'] }, // 「建設」的「鐵道」分頁（匯入鐵軌規劃）
+    { prefix: '#dock .tool[data-tool="build"]', game: ['dataset.tool'] }, // 「建設」工具：收回軌道後品項列是空的，再按一次讓遊戲重畫
+    { prefix: 'button[data-j246="0"]', game: ['<button data-j246="0">'] }, // 鋪軌時問「要不要接上旁邊的軌道」的「不接」
     { prefix: '#modalTabs button[data-k="shop"]', game: ['id="modalTabs"', "['shop','飼料商店']"] }, // 舊版：倉庫的「飼料商店」分頁（2.70 起被拿掉，改成浮島雜貨店；腳本兩種都支援）
     { prefix: '#modalBody button[data-buy="', game: ['data-buy="${id}" data-q="${q}"'] }, // 飼料商店／浮島雜貨店的「買 10／50 個」
     { prefix: '#modalBody button[data-buy]', game: ['data-buy="${id}" data-q="${q}"'] }, // 店真的開了（裡面有任何「買」按鈕）
@@ -526,6 +529,36 @@ module.exports = {
         'const V = TR.sl || TR, gs = TN246.ghostSeconds ?? 40;',
         "for (const tr of Object.values(S.tr269 || {})){ if (!tr || tr.at !== mi || !tr.mv) continue; for (const k of tr.mv.cells)",
         "const [mi, k, i] = sk.split('|');",
+      ],
+    },
+    {
+      name: '匯入鐵軌規劃：品項列與小選單的代號（接上、斷開、收回、接小屋、採集點收回、不接）',
+      game: [
+        "el.onclick = () => { if (lk){ toast(`軌道 Lv ${lv} 解鎖`); return; } S.sel.build = 'rail'; UIbuildTray(); updateHint(); };",
+        "if (tool === 'build' && S.sel.build === 'rail' && isRail89(T)){ railMenu246(M, k, x, y, false); return; }",
+        "o.push({ id: (on ? 'cut:' : 'link:') + b,",
+        "if (a === 'rstore'){ const keep = S.sel.tool; S.sel.tool = 'store'; try { act(x, y); } finally { S.sel.tool = keep; } return; }",
+        "{ id: 'sstore', label: '收回倉庫', icon: 'ui_tool_store' }",
+        "{ id: 'xstore', label: '收回倉庫', icon: 'ui_tool_store' }",
+        'data-sj251="${on ? \'cut\' : \'link\'}"',
+        "{ id: 'store', label: '收回倉庫', icon: 'ui_tool_store' }",
+        '<button data-j246="0">',
+        "if (tool === 'build' && S.sel.build === 'collect_point'){ if (isCP247(T)) cpMenu247(M, k, x, y); else placePoint247(M, x, y); return; }",
+        "if (tool === 'build' && ATTD246[S.sel.build]){ placeAtt246(M, x, y, S.sel.build); return; }",
+      ],
+    },
+    {
+      name: '匯入鐵軌規劃：接法的位元、門口、價格、車停著不給收、沒接到小屋的列車自己回小屋',
+      game: [
+        "const cost = st ? 0 : hasStone ? (RL89.cost || 30) : (RL89.costNoStone || 40);",
+        "const st = (S.buildStore[id] || 0) > 0, cost = st ? 0 : (A.D.cost || 0);",
+        "const st = (S.buildStore.collect_point || 0) > 0, cost = st ? 0 : (PT247.cost || 150);",
+        "if (trainOn246(S.cur, k)){ toast(TX246.carMoving || '車在上面'); return; }",
+        "if (TR.cells.some(c => !net.has(c))){ toYard246(TR); endJob246(TR); }",
+        "if (sh.T.dir254 === 'x'){ for (let j = 0; j < h; j++) out.push(tkey(sh.T.rx + w, sh.T.ry + j)); }",
+        "else for (let i = 0; i < w; i++) out.push(tkey(sh.T.rx + i, sh.T.ry + h));",
+        "if (T.xp && m !== 5 && m !== 10){ delete T.xp;",
+        "const mats84 = mi => { S.mats243 = S.mats243 || {}; return (S.mats243[mi] = S.mats243[mi] || {}); };",
       ],
     },
     {

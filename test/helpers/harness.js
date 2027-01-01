@@ -23,14 +23,14 @@ const FUNCS = [
   'openSettingsPanel', 'closeSettingsPanel', 'toggleSettingsPanel', 'syncSettingsPanel',
   'resolveCrop', 'waitFor', 'sellFlow', 'ensureToolIs', 'prepareTool', 'prepareCareTool', 'animalAway',
   'markAnimalTap', 'settlePopup', 'doFields', 'tick', 'onTick', 'setEnabled', 'setStatus', 'setNote',
-  'renderBadge', 'hotkeyLine', 'describeGame', 'runProbe', 'exportMap', 'runMapExport', 'openCropPanel', 'closePanel', 'requestToggle',
+  'renderBadge', 'hotkeyLine', 'describeGame', 'runProbe', 'exportMap', 'runMapExport', 'parsePlan', 'openCropPanel', 'closePanel', 'requestToggle',
   'stripUrl', 'keyLabel', 'matchKey',
 ];
 const CONSTS = ['CONFIG', 'VERSION', 'NAME', 'BADGE_ID', 'PANEL_ID', 'cooldown', 'wetting', 'islandState',
   'SCHEMA', 'SETTING_DEFS', 'DEFAULTS', 'overrides', 'SETTINGS_KEY', 'SETTINGS_PANEL_ID', 'HOTKEY_NAMES', 'settingsRows'];
 const STATE = [
   ['enabled', false], ['status', false], ['note', false], ['stats', false], ['badge', false], ['collapsed', true], ['panel', false], ['settingsPanel', false], ['hotkeyCapture', false], ['gearBtn', false],
-  ['homeIsland', false], ['expectedCur', false], ['holdUntil', true], ['islandHint', false], ['islandLine', false],
+  ['railJob', false], ['railMsg', false], ['railLine', false], ['homeIsland', false], ['expectedCur', false], ['holdUntil', true], ['islandHint', false], ['islandLine', false],
   ['targetCrop', true], ['needSell', true], ['sellBlockedUntil', true], ['weedSellOffUntil', true], ['lastActionAt', true], ['timer', false],
 ];
 

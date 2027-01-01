@@ -3,7 +3,7 @@
  *
  * 由 Tampermonkey 透過 @require 載入（設定見 skyfarm-auto.loader.user.js）。
  *
- * 功能（0.41.0）：
+ * 功能（0.42.0）：
  *   - Alt+Shift+S：跳出輸入框，輸入「這次要自動種植的作物」（中文名稱或代號皆可）；下拉建議由生長時間短的排到長的，後面標目前的成就獎牌（🥉銅／🥈銀／🥇金／💎白金）
  *   - Alt+Shift+A：開啟／關閉自動功能（每次載入頁面一律預設 OFF，不會記住 ON）；
  *                  還沒設定作物就按開啟時，會先跳出輸入框，確認後才開始
@@ -14,6 +14,8 @@
  *                  快速鍵可以在視窗最下面的「快速鍵」那組改（要有 Alt、不含 Ctrl、彼此不重複）。新增 CONFIG 參數要同時加進 SCHEMA。
  *   - 設定視窗最下面的「匯出這座島的地圖」：把畫面上這座島的地形、建物、軌道、列車與清地形機器人的位置複製成一段文字（唯讀），
  *                  貼給別人就能照實際地圖規劃鐵軌。只放白名單欄位；島名、金幣、倉庫、作物進度、帳號都不放。
+ *   - 設定視窗最下面的「匯入鐵軌規劃」：選規劃檔（skyfarm-rail-plan/1），先列出預計花多少金幣，按「開始排設」才照著收、鋪、接好鐵軌與採集點；
+ *                  花費不會超過預覽的金額，路上有別的東西就不做，隨時可以停，再匯入同一份會接著做。
  *   - 設定的作物不會被記住（重新整理頁面就要重設），目前作物顯示在右下角標籤
  *   - 自動功能開啟後，只處理「設定的作物」，每個週期依序處理：
  *       1. 遊戲跳出「農產倉庫滿了」視窗 → 按「先不收成」，並標記要賣出
@@ -161,7 +163,7 @@
   'use strict';
 
   const NAME = 'SkyFarmAuto';
-  const VERSION = '0.41.0';
+  const VERSION = '0.42.0';
   const BADGE_ID = 'skyfarm-auto-badge';
   const PANEL_ID = 'skyfarm-auto-panel';
   const SETTINGS_PANEL_ID = 'skyfarm-auto-settings-panel';
@@ -294,6 +296,11 @@
   let enabled = false; // 一律預設 OFF，且不寫入任何儲存空間
   let timer = null;
   let ticking = false; // 避免上一個週期還沒做完就開始下一個
+  let railJob = null; // 正在照規劃排設鐵軌：{ plan, budget, spent, mi, cancel, parts }
+  let railPending = null; // 預覽過、等玩家按「開始排設」的規劃：{ plan, total }
+  let railMsg = ''; // 匯入區的文字
+  let railLine = ''; // 排設中顯示在標籤上的進度
+  let railUi = null; // 匯入區的元件（設定視窗開著才有）
   let status = '';
   let note = '';
   let noteTimer = null;
@@ -3294,6 +3301,11 @@
       setStatus('遊戲在「擴地模式」，暫停中（再按一次「擴地」或按 Esc 結束）');
       return;
     }
+    if (railPending) {
+      // 鐵軌規劃的預覽等玩家決定：這時切島、花錢都會讓預覽不準
+      setStatus('鐵軌規劃等你按「開始排設」或「取消」，暫停中');
+      return;
+    }
     if (panel) {
       setStatus('設定作物中…');
       return; // 玩家正在輸入作物，先暫停
@@ -3635,6 +3647,7 @@
       lines.push(lastActionAt ? '上次動作：' + fmtSec((Date.now() - lastActionAt) / 1000) + '前' : '開啟後還沒做成任何事');
       if (status) lines.push(status);
     }
+    if (railLine) lines.push(railLine);
     if (note) lines.push(note);
     badge.textContent = lines.join('\n');
     lastRenderAt = Date.now();
@@ -3913,7 +3926,7 @@
   // ───────────────────────── 匯出這座島的地圖（唯讀，給人規劃鐵軌用） ─────────────────────────
 
   // 只輸出這些欄位（白名單）。新欄位要先確認不含個人資料再加
-  const MAP_TILE_KEYS = ['t', 'id', 'kind', 'g', 'n', 'rx', 'ry', 'dir', 'dir254', 'lvl', 'main', 'part', 'slots', 'cm', 'st246', 'xp', 'fen', 'stop', 'br247', 'sj251', 'bw248', 'bax248'];
+  const MAP_TILE_KEYS = ['t', 'id', 'kind', 'g', 'n', 'rx', 'ry', 'dir', 'dir254', 'lvl', 'main', 'part', 'slots', 'cm', 'st246', 'xp', 'fen', 'stop', 'br247', 'sj251', 'bw248', 'bax248', 'lamp247'];
   const MAP_TERRAIN_KEYS = ['kind', 'vein', 'look', 'front', 'open', 'r'];
   const MAP_ROBOTS = ['lumber', 'mine', 'grade']; // 會用礦車的三種：伐木、採礦、整地
   const mapWord = (v) => typeof v === 'string' && /^[\w:.,-]{1,40}$/.test(v); // 代號才放；玩家自己打的字（中文、空白、符號）不放
@@ -3940,6 +3953,7 @@
       if (!T || !/^-?\d+,-?\d+$/.test(k)) continue;
       const d = pickPlain(T, MAP_TILE_KEYS);
       if (T.t === 'terrain' && typeof T.r === 'number' && T.r <= 0) d.empty = true; // 這一格已經採完
+      if (T.pt269) d.portal = true; // 傳送門（島與島之間的運輸列車進出）
       const sig = JSON.stringify(d);
       if (groups.has(sig)) groups.get(sig)[1].push(k);
       else groups.set(sig, [d, [k]]);
@@ -4009,6 +4023,557 @@
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(() => done(true, '已複製' + what + '，直接貼上就可以', text), manual);
     } else manual();
+  }
+
+  // ───────────────────────── 匯入鐵軌規劃：先估價，按確認才照著鋪（使用者 2027-01-01 要求） ─────────────────────────
+  //
+  // 規劃檔只寫「做完之後鐵軌要長怎樣」（目標），不是操作步驟：每做一步都重新和現在的地圖比對，所以做到一半停掉、重新整理，再匯入同一份就能接著做。
+  //   { format:'skyfarm-rail-plan/1', island:2, shed:[x, y, 'x' 或 'y'], rails:{ '9,4':[接法, '旗標'] }, points:['2,5'] }
+  //   接法＝遊戲的 T.cm（1 右上、2 右下、4 左下、8 左上，加起來）；旗標 d＝接進建材小屋、s＝待命站、x＝通行板
+  // 安全：檔案是外來的，只收固定格式的數字與座標，文字一概不顯示、不執行；只動軌道、採集點、待命站、通行板，
+  //   路上有別的東西（建物、田、裝飾）就整份不做，絕不拆；橋、傳送門上的軌道不收。全部走遊戲自己的「建設 → 鐵道」品項和小選單。
+  // 花費：預覽的總額就是上限，每放一個都核對實際扣的金幣，超過就停。
+  // 車停在要收的軌道上時遊戲不給收：用小選單把那一格斷開，遊戲就會把沒接到小屋的列車收回小屋（貨留著），再收那一格。
+  const PLAN_FORMAT = 'skyfarm-rail-plan/1';
+  const PLAN_MAX_CHARS = 300000;
+  const PLAN_MAX_RAILS = 2000;
+  const PLAN_MAX_POINTS = 100;
+  const RAIL_WAIT_MS = 120000; // 等車開走最多等多久
+  const RAIL_TRIES = 3; // 同一步做不成就停
+  const RAIL_RETRY_MS = 3000; // 遊戲不給收的軌道（有機器人搭在上面）隔多久再試
+  const CELL_RE = /^(0|-?[1-9]\d{0,2}),(0|-?[1-9]\d{0,2})$/;
+  const RAIL_DIRS = [[1, 0, -1, 4], [2, 1, 0, 8], [4, 0, 1, 1], [8, -1, 0, 2]]; // 接法的位元、往哪一格、對面那格的位元
+  const cellXY = (k) => k.split(',').map(Number);
+  const cellAt = (k, dx, dy) => { const [x, y] = cellXY(k); return x + dx + ',' + (y + dy); };
+  const bitCount = (m) => RAIL_DIRS.filter(([b]) => m & b).length;
+  const isStraight = (m) => m === 5 || m === 10;
+  const isRailTile = (T) => !!T && T.t === 'deco' && T.id === 'rail';
+  const isPointTile = (T) => !!T && T.t === 'cp247';
+  const isFreeTile = (T) => !T || T.t === 'weed';
+  const showCell = (k) => '（' + k + '）';
+  const someCells = (ks) => ks.slice(0, 3).map(showCell).join('') + (ks.length > 3 ? '…共 ' + ks.length + ' 格' : '');
+
+  // 檔案文字 → { plan } 或 { error }
+  function parsePlan(text) {
+    const bad = (why) => ({ error: '這份檔案不能用：' + why });
+    if (typeof text !== 'string' || text.length > PLAN_MAX_CHARS) return bad('檔案太大');
+    let x;
+    try {
+      x = JSON.parse(text);
+    } catch (e) {
+      return bad('不是規劃檔（讀不懂內容）');
+    }
+    if (!x || typeof x !== 'object' || x.format !== PLAN_FORMAT) return bad(x && x.format === 'skyfarm-map/1' ? '這是匯出的地圖，不是規劃檔' : '不是規劃檔（格式標記不對）');
+    if (!Number.isInteger(x.island) || x.island < 1 || x.island > 99) return bad('島的編號不對');
+    const sh = x.shed;
+    if (!Array.isArray(sh) || sh.length !== 3 || !CELL_RE.test(sh[0] + ',' + sh[1]) || !['x', 'y'].includes(sh[2])) return bad('建材小屋的位置不對');
+    if (!x.rails || typeof x.rails !== 'object' || Array.isArray(x.rails)) return bad('沒有軌道');
+    const rails = new Map();
+    for (const [k, v] of Object.entries(x.rails)) {
+      if (!CELL_RE.test(k)) return bad('座標寫錯');
+      if (!Array.isArray(v) || !Number.isInteger(v[0]) || v[0] < 0 || v[0] > 15 || !/^d?s?x?$/.test(v[1] === undefined ? '' : v[1])) return bad(showCell(k) + '的軌道寫錯');
+      const f = v[1] || '';
+      rails.set(k, { cm: v[0], door: f.includes('d'), st: f.includes('s'), xp: f.includes('x') });
+    }
+    if (!rails.size || rails.size > PLAN_MAX_RAILS) return bad('軌道的格數不對');
+    for (const [k, r] of rails) {
+      for (const [b, dx, dy, opp] of RAIL_DIRS) {
+        const n = rails.get(cellAt(k, dx, dy));
+        if (r.cm & b && !(n && n.cm & opp)) return bad(showCell(k) + '的接法兩邊對不起來');
+      }
+      if (r.xp && (!isStraight(r.cm) || r.st)) return bad(showCell(k) + '不能放通行板');
+    }
+    const points = x.points === undefined ? [] : x.points;
+    if (!Array.isArray(points) || points.length > PLAN_MAX_POINTS || points.some((k) => typeof k !== 'string' || !CELL_RE.test(k) || rails.has(k)) || new Set(points).size !== points.length) return bad('採集點寫錯');
+    return { plan: { island: x.island, shed: [Number(sh[0]), Number(sh[1]), sh[2]], rails, points } };
+  }
+
+  // 這座島的建材小屋：{ x, y, dir, doors（門口的格子） }
+  function shedOn(M) {
+    for (const k in M.tiles) {
+      const T = M.tiles[k];
+      if (!T || T.t !== 'building' || T.id !== 'material_shed') continue;
+      const x = T.rx, y = T.ry, dir = T.dir254 === 'x' ? 'x' : 'y';
+      return { x, y, dir, doors: dir === 'x' ? [x + 2 + ',' + y, x + 2 + ',' + (y + 1)] : [x + ',' + (y + 2), x + 1 + ',' + (y + 2)] };
+    }
+    return null;
+  }
+
+  // 島與島之間的運輸列車停在這座島時佔住的格子（它斷開了也不會回建材小屋，只能等它自己開走）
+  function transportCells(S, mi) {
+    const out = new Set();
+    for (const tr of Object.values(S.tr269 || {})) {
+      if (!tr || tr.at !== mi || !tr.mv) continue;
+      for (const k of tr.mv.cells || []) out.add(k);
+      if (tr.mv.rsv) out.add(tr.mv.rsv);
+    }
+    return out;
+  }
+
+  // 列車（含車頭單獨出去的、下一格已經訂走的、島與島之間的運輸列車）現在佔住哪些格子
+  function trainCells(S, mi) {
+    const out = new Set();
+    const put = (o) => {
+      for (const k of (o && o.cells) || []) out.add(k);
+      if (o && o.rsv) out.add(o.rsv);
+    };
+    const R = S.rail246 && S.rail246[mi];
+    for (const TR of Object.values((R && R.tr) || {})) {
+      put(TR);
+      put(TR && TR.sl);
+    }
+    for (const k of transportCells(S, mi)) out.add(k);
+    return out;
+  }
+
+  // 現在的地圖和規劃差在哪裡。errors 有東西＝不能做
+  function railDiff(g, plan) {
+    const { S, CFG } = g;
+    const M = S.maps[S.cur];
+    const d = { errors: [], dropRails: [], dropPoints: [], lay: [], cut: [], link: [], door: [], offAtt: [], onAtt: [], addPoints: [], fences: 0, lamps: 0, left: 0 };
+    if (S.cur + 1 !== plan.island) {
+      d.errors.push('這份規劃是給第 ' + plan.island + ' 座島的，現在畫面上是第 ' + (S.cur + 1) + ' 座；請先切過去');
+      return d;
+    }
+    const shed = shedOn(M);
+    if (!shed || shed.x !== plan.shed[0] || shed.y !== plan.shed[1] || shed.dir !== plan.shed[2]) {
+      d.errors.push('建材小屋的位置或方向和規劃時不一樣；請重新匯出地圖再規劃');
+      return d;
+    }
+    const size = CFG.rules.blockSize;
+    const land = new Set((M.blocks || []).map((b) => b[0] + ',' + b[1]));
+    const onLand = (k) => { const [x, y] = cellXY(k); return land.has(Math.floor(x / size) + ',' + Math.floor(y / size)); };
+    const points = new Set(plan.points);
+    const blocked = [], off = [], fixed = [];
+    for (const k in M.tiles) {
+      const T = M.tiles[k];
+      if (isRailTile(T) && !plan.rails.has(k)) {
+        if (T.br247 || T.pt269) fixed.push(k);
+        else {
+          d.dropRails.push(k);
+          if (T.fen) d.fences += 1;
+          if (T.lamp247) d.lamps += 1;
+        }
+      } else if (isPointTile(T) && !points.has(k)) d.dropPoints.push(k);
+    }
+    const goes = (k) => (isPointTile(M.tiles[k]) && !points.has(k)) || (isRailTile(M.tiles[k]) && !plan.rails.has(k)); // 等一下會收掉，空出來
+    for (const [k, want] of plan.rails) {
+      const T = M.tiles[k];
+      if (!isRailTile(T)) {
+        if (!onLand(k)) off.push(k);
+        else if (!isFreeTile(T) && !goes(k)) blocked.push(k);
+        else d.lay.push(k);
+      } else {
+        if (T.pt269 && bitCount(want.cm) > 1) fixed.push(k);
+        for (const [b, dx, dy] of RAIL_DIRS) {
+          if (b !== 2 && b !== 4) continue; // 每一對只看一次：右下、左下
+          const n = cellAt(k, dx, dy);
+          if (!plan.rails.has(n) || !isRailTile(M.tiles[n])) continue;
+          const on = !!((T.cm || 0) & b);
+          if (on === !!(want.cm & b)) continue;
+          // 傳送門那一格點了沒有接軌選單：從隔壁那格接
+          const op = T.pt269 ? { k: n, b: RAIL_DIRS.find((r) => r[0] === b)[3] } : { k, b };
+          (on ? d.cut : d.link).push(op);
+        }
+        if (shed.doors.includes(k) && !T.br247 && !T.pt269 && !!T.sj251 !== want.door) d.door.push({ k, on: want.door });
+        for (const [key, has, w] of [['rail_station', T.st246, want.st], ['rail_cross', T.xp, want.xp]]) {
+          if (!!has === w) continue;
+          (w ? d.onAtt : d.offAtt).push({ k, id: key });
+        }
+      }
+    }
+    for (const k of plan.points) {
+      const T = M.tiles[k];
+      if (isPointTile(T)) continue;
+      const near = RAIL_DIRS.some(([, dx, dy]) => { const N = M.tiles[cellAt(k, dx, dy)]; return N && N.t === 'terrain' && N.kind !== 'river'; });
+      if (!onLand(k)) off.push(k);
+      else if (!isFreeTile(T) && !goes(k)) blocked.push(k);
+      else if (!near) d.errors.push('採集點' + showCell(k) + '旁邊已經沒有地形可以採');
+      else d.addPoints.push(k);
+    }
+    if (blocked.length) d.errors.push('這些格子上有別的東西，輔助不會拆：' + someCells(blocked));
+    if (off.length) d.errors.push('這些格子不在這座島上：' + someCells(off));
+    if (fixed.length) d.errors.push('橋或傳送門上的軌道不能動，規劃沒有留著：' + someCells(fixed));
+    for (const a of ['dropRails', 'dropPoints', 'lay', 'cut', 'link', 'door', 'offAtt', 'onAtt', 'addPoints']) d.left += d[a].length;
+    return d;
+  }
+
+  // 「建設 → 鐵道」的四個品項：名稱、單價、解鎖等級
+  function railParts(CFG) {
+    const R = (CFG.terrain245 || {}).rail, A = CFG.terrain246 || {}, P = (CFG.terrain247 || {}).point;
+    const part = (o, name) => ({ name: name || o.name, cost: Number(o.cost), lv: o.unlockLevel || 0 });
+    return {
+      rail: Object.assign(part(R, CFG.decos.rail.name), { stone: R.stone, noStone: Number(R.costNoStone) }),
+      rail_station: part(A.station),
+      rail_cross: part(A.crossing),
+      collect_point: part(P),
+    };
+  }
+
+  // 現在放一個要多少金幣（倉庫有就免費；軌道沒有石材比較貴）
+  function railPrice(g, id, parts) {
+    if ((g.S.buildStore && g.S.buildStore[id]) > 0) return 0;
+    const p = parts[id];
+    if (id !== 'rail') return p.cost;
+    const mats = (g.S.mats243 && g.S.mats243[g.S.cur]) || {};
+    return (mats.stone || 0) >= p.stone ? p.cost : p.noStone;
+  }
+
+  // 整份做完要花多少：倉庫現有的＋這次收回來的先抵，不夠的才買
+  function railCost(g, plan, d) {
+    const parts = railParts(g.CFG);
+    const { S } = g;
+    const M = S.maps[S.cur];
+    const store = S.buildStore || {};
+    const count = (key) => Object.keys(M.tiles).filter((k) => isRailTile(M.tiles[k]) && M.tiles[k][key]).length;
+    const want = (key) => Array.from(plan.rails.values()).filter((r) => r[key]).length;
+    const short = (id, need, back) => Math.max(0, need - (store[id] || 0) - back);
+    const rows = [];
+    const row = (id, need, n, cost) => rows.push({ id, name: parts[id].name, need, buy: n, cost });
+    const nRail = short('rail', d.lay.length, d.dropRails.length);
+    const mats = (S.mats243 && S.mats243[S.cur]) || {};
+    const withStone = Math.min(nRail, Math.floor((mats.stone || 0) / parts.rail.stone));
+    row('rail', d.lay.length, nRail, withStone * parts.rail.cost + (nRail - withStone) * parts.rail.noStone);
+    const need = { rail_station: want('st') - count('st246'), rail_cross: want('xp') - count('xp') };
+    for (const id of ['rail_station', 'rail_cross']) { // 地圖上現有的都會留著或收回倉庫，所以只比總數
+      const n = short(id, Math.max(0, need[id]), 0);
+      row(id, d.onAtt.filter((a) => a.id === id).length + d.lay.filter((k) => plan.rails.get(k)[id === 'rail_cross' ? 'xp' : 'st']).length, n, n * parts[id].cost);
+    }
+    const nPoint = short('collect_point', d.addPoints.length, d.dropPoints.length);
+    row('collect_point', d.addPoints.length, nPoint, nPoint * parts.collect_point.cost);
+    return { rows, total: rows.reduce((a, r) => a + r.cost, 0), stone: withStone * parts.rail.stone };
+  }
+
+  // 給玩家看的預覽：{ ok, text, total }。ok＝false 就不能開始
+  function previewPlan(g, plan) {
+    const d = railDiff(g, plan);
+    if (d.errors.length) return { ok: false, total: 0, text: '不能排設：\n' + d.errors.join('\n') };
+    if (!d.left) return { ok: false, total: 0, text: '這座島的鐵軌已經和規劃一樣，不用做任何事' };
+    const parts = railParts(g.CFG);
+    const c = railCost(g, plan, d);
+    const lack = c.rows.filter((r) => r.need && g.S.player.level < parts[r.id].lv);
+    if (lack.length) return { ok: false, total: 0, text: '等級還不能放：' + lack.map((r) => r.name + '（Lv ' + parts[r.id].lv + '）').join('、') };
+    const num = (n) => Number(n).toLocaleString('en-US');
+    const coins = Math.floor(g.S.player.coins);
+    const ship = transportCells(g.S, g.S.cur), shipOn = d.dropRails.filter((k) => ship.has(k));
+    if (shipOn.length) return { ok: false, total: 0, text: '不能排設：\n運輸列車現在停在要收回的軌道上：' + someCells(shipOn) + '。等它開走再匯入一次' };
+    const on = trainCells(g.S, g.S.cur);
+    const busy = d.dropRails.filter((k) => on.has(k)).length;
+    const lines = ['預計花費 ' + num(c.total) + ' 金幣（現在有 ' + num(coins) + (coins >= c.total ? '，做完剩 ' + num(coins - c.total) : '') + '）'];
+    for (const r of c.rows) if (r.need) lines.push('・' + r.name + '：放 ' + r.need + ' 個，要買 ' + r.buy + ' 個，' + num(r.cost) + ' 金幣' + (r.id === 'rail' && c.stone ? '＋石材 ' + c.stone : ''));
+    lines.push('（倉庫現有的和這次收回來的會先用）');
+    lines.push('收回軌道 ' + d.dropRails.length + ' 格、採集點 ' + d.dropPoints.length + ' 個；留著的軌道改接法 ' + (d.cut.length + d.link.length) + ' 處');
+    if (d.fences || d.lamps) lines.push('收回的軌道上有柵欄 ' + d.fences + '、小路燈 ' + d.lamps + '，會一起收進倉庫，不會自動裝回去');
+    if (busy) lines.push('有 ' + busy + ' 格現在停著車：會先斷開，讓車自己回建材小屋（貨不會不見）');
+    if (coins < c.total) lines.push('金幣不夠，還不能開始');
+    return { ok: coins >= c.total, total: c.total, text: lines.join('\n') };
+  }
+
+  // 有這些狀況就先等，不搶玩家的操作（和自動功能的主流程同一套）
+  function railHold(g) {
+    if (holdingText(g)) return holdingText(g);
+    if (awayFromFarm(g)) return '你不在農場畫面';
+    if (document.body && document.body.classList.contains('ui-hide')) return '遊戲介面被隱藏';
+    const cloud = $('hold2726');
+    if (cloud && !cloud.hidden) return '遊戲正在確認雲端存檔';
+    if (isExpandMode()) return '遊戲在「擴地模式」';
+    if (panel) return '設定作物中';
+    if (isModalOpen()) return '有視窗開啟（' + modalTitle() + '）';
+    if (document.getElementById('ask47')) return '有確認視窗開啟';
+    const pop = $('pick53');
+    return pop && !pop.hidden ? '有選單開啟' : '';
+  }
+
+  // 下一步。順序：收回 → 鋪 → 接小屋、接法 → 待命站與通行板 → 採集點（接法會影響待命站、通行板放不放得住，所以它們在後面）
+  // refused＝剛才遊戲不給收的格子（例如機器人正搭在上面）→ 什麼時候再試
+  function nextRailStep(g, d, refused) {
+    const M = g.S.maps[g.S.cur];
+    const on = trainCells(g.S, g.S.cur);
+    if (d.dropPoints.length) return { do: 'dropPoint', k: d.dropPoints[0] };
+    const ship = transportCells(g.S, g.S.cur);
+    const idle = d.dropRails.find((k) => !on.has(k) && !(refused.get(k) > Date.now()));
+    if (idle) return { do: 'dropRail', k: idle };
+    if (d.dropRails.length) {
+      // 剩下的都有車：把那一格斷開，車就會自己回小屋
+      for (const k of d.dropRails) {
+        const dir = !ship.has(k) && RAIL_DIRS.find(([b]) => (M.tiles[k].cm || 0) & b);
+        if (dir) return { do: 'cut', k, b: dir[0] };
+      }
+      return { do: 'wait', k: d.dropRails[0] };
+    }
+    if (d.lay.length) return { do: 'put', id: 'rail', k: d.lay[0] };
+    if (d.door.length) return { do: 'door', k: d.door[0].k, on: d.door[0].on };
+    if (d.cut.length) return Object.assign({ do: 'cut' }, d.cut[0]);
+    if (d.link.length) return Object.assign({ do: 'link' }, d.link[0]);
+    if (d.offAtt.length) return Object.assign({ do: 'offAtt' }, d.offAtt[0]);
+    if (d.onAtt.length) return Object.assign({ do: 'put' }, d.onAtt[0]);
+    if (d.addPoints.length) return { do: 'put', id: 'collect_point', k: d.addPoints[0] };
+    return null;
+  }
+
+  // 這一步要的結果出現了沒
+  function railStepDone(g, op) {
+    const T = g.S.maps[g.S.cur].tiles[op.k];
+    if (op.do === 'dropRail') return !isRailTile(T);
+    if (op.do === 'dropPoint') return !isPointTile(T);
+    if (op.do === 'cut') return !isRailTile(T) || !((T.cm || 0) & op.b);
+    if (op.do === 'link') return isRailTile(T) && !!((T.cm || 0) & op.b);
+    if (op.do === 'door') return isRailTile(T) && !!T.sj251 === op.on;
+    const att = { rail_station: 'st246', rail_cross: 'xp' }[op.id];
+    if (op.do === 'offAtt') return !isRailTile(T) || !T[att];
+    if (att) return isRailTile(T) && !!T[att];
+    return op.id === 'rail' ? isRailTile(T) : isPointTile(T);
+  }
+
+  const railHeld = (g, id) => g.S.sel.tool === 'build' && g.S.sel.build === id && g.S.sel.buildTab === 'rail' && !g.S.sel.none49;
+  // 手上拿好「建設 → 鐵道」的某個品項。回傳有沒有拿好
+  async function holdRailItem(g, id) {
+    for (let i = 0; i < 8; i++) {
+      if (railHeld(g, id)) return true;
+      if (ensureToolIs(g, 'build')) {
+        const onTab = g.S.sel.buildTab === 'rail';
+        const btn = onTab ? document.querySelector('#tray .item[data-id="' + id + '"]') : document.querySelector('#trayTabs button[data-tab="rail"]');
+        if (btn && btn.classList.contains('locked')) return false;
+        // 用小選單收回東西之後，遊戲把工具切回「建設」卻沒有重畫品項列（上面還是空的）：再按一次「建設」讓它重畫
+        const redraw = btn || document.querySelector('#dock .tool[data-tool="build"]');
+        if (!redraw) return false;
+        redraw.click();
+      }
+      await sleep(60);
+      if (railHold(g)) return false;
+    }
+    return railHeld(g, id);
+  }
+
+  // 小選單裡要按的按鈕（遊戲自己的代號）
+  const RAIL_MENU = {
+    dropRail: () => 'button[data-r246="rstore"]',
+    dropPoint: () => 'button[data-c247="store"]',
+    cut: (op) => 'button[data-r246="cut:' + op.b + '"]',
+    link: (op) => 'button[data-r246="link:' + op.b + '"]',
+    door: (op) => 'button[data-sj251="' + (op.on ? 'link' : 'cut') + '"]',
+    offAtt: (op) => 'button[data-r246="' + (op.id === 'rail_cross' ? 'xstore' : 'sstore') + '"]',
+  };
+
+  // 做一步。回傳 ''＝做了（成不成由呼叫端看結果）；有文字＝要整個停下來的原因
+  async function doRailStep(g, job, op) {
+    const item = op.do === 'put' ? op.id : op.do === 'dropPoint' ? 'collect_point' : 'rail';
+    if (!(await holdRailItem(g, item))) return '';
+    // 從這裡到點下去不能有任何等待：手上的品項、島、格子的狀態都要還是剛才看到的
+    if (job.cancel || g.S.cur !== job.mi || railHold(g) || railStepDone(g, op)) return '';
+    const [x, y] = cellXY(op.k);
+    const T = g.S.maps[job.mi].tiles[op.k];
+    if (op.do !== 'put') {
+      if (!(op.do === 'dropPoint' ? isPointTile(T) : isRailTile(T))) return '';
+      if (!tapMap(g, x, y)) return '抓到昆蟲的視窗沒關掉，先停下來';
+      const pop = $('pick53');
+      const btn = pop && !pop.hidden && pop.querySelector(RAIL_MENU[op.do](op));
+      if (btn) {
+        await popReady(g);
+        if (btn.isConnected !== false) btn.click();
+        await sleep(30); // 接軌、斷開之後遊戲會再打開同一個選單
+      }
+      closeCritterPopup(g);
+      return '';
+    }
+    if (op.id === 'rail' || op.id === 'collect_point' ? !isFreeTile(T) : !isRailTile(T)) return '';
+    const price = railPrice(g, op.id, job.parts);
+    if (job.spent + price > job.budget) return '再做下去會超過預計的 ' + job.budget + ' 金幣，先停下來（重新匯入會重新估價）';
+    const before = g.S.player.coins;
+    if (before < price) return '金幣不夠了，先停下來';
+    if (!tapMap(g, x, y)) return '抓到昆蟲的視窗沒關掉，先停下來';
+    const paid = before - g.S.player.coins;
+    if (paid > 0) job.spent += paid;
+    if (paid > price) return job.parts[op.id].name + '扣的金幣比預計多，先停下來';
+    if (document.getElementById('ask47')) {
+      const r = await confirmPurchase(g, { titles: [job.parts[op.id].name], price, floor: 0 });
+      if (!r.ok) return r.why;
+      job.spent += price;
+    }
+    // 旁邊還有沒接的軌道時，遊戲會問要不要接：按「不接」（這次都不再問），接法後面再一起對
+    const pop = $('pick53');
+    if (pop && !pop.hidden) {
+      const no = pop.querySelector('button[data-j246="0"]');
+      if (no) {
+        await popReady(g);
+        no.click();
+      }
+      closeCritterPopup(g);
+    }
+    return '';
+  }
+
+  async function railLoop(job) {
+    const fails = new Map(), refused = new Map();
+    let waitFrom = 0, steps = 0, max = 0;
+    for (;;) {
+      const g = game();
+      if (job.cancel) return '已停止';
+      const hold = g ? railHold(g) : '遊戲還沒載入完';
+      if (hold) {
+        railSay('排設鐵軌先等一下：' + hold.replace(/，暫停中/, ''));
+        await sleep(400);
+        continue;
+      }
+      if (g.S.cur !== job.mi) return '你切到別座島了，先停下來';
+      const d = railDiff(g, job.plan);
+      if (d.errors.length) return '先停下來：' + d.errors[0];
+      const op = nextRailStep(g, d, refused);
+      if (!op) return '';
+      if (!max) max = d.left * 4 + 200;
+      if (op.do === 'wait') {
+        waitFrom = waitFrom || Date.now();
+        if (Date.now() - waitFrom > RAIL_WAIT_MS) return '車或機器人一直停在' + showCell(op.k) + '，收不了那格軌道，先停下來';
+        railSay('等車離開' + showCell(op.k) + '…');
+        await sleep(400);
+        continue;
+      }
+      if (++steps > max) return '做了很多步還沒完成，先停下來';
+      railSay('排設鐵軌中，還有 ' + d.left + ' 步，已花 ' + job.spent + ' 金幣…');
+      let why = '';
+      try {
+        why = await doRailStep(g, job, op);
+      } catch (e) {
+        closeCritterPopup(g); // 等選單的時候玩家拿起東西、遊戲開始演回憶：收掉我們開的選單，等一下再做
+        if (e !== HELD) throw e;
+        continue;
+      }
+      if (why) return why;
+      const id = [op.do, op.k, op.b, op.id].join('|');
+      if (job.cancel || g.S.cur !== job.mi || railHold(g)) continue;
+      if (railStepDone(g, op)) {
+        fails.delete(id);
+        waitFrom = 0; // 有進展就重新算
+      } else if (op.do === 'dropRail') {
+        refused.set(op.k, Date.now() + RAIL_RETRY_MS); // 先做別格，等一下再回來收
+      } else {
+        fails.set(id, (fails.get(id) || 0) + 1);
+        if (fails.get(id) >= RAIL_TRIES) return showCell(op.k) + '這一格遊戲不讓我' + (op.do === 'put' ? '放' + job.parts[op.id].name : '改') + '，先停下來';
+      }
+      await sleep(80);
+    }
+  }
+
+  // 照規劃排設。和自動功能共用同一把鎖（ticking）：排設時自動功能不會搶著切工具；自動功能關著也能做
+  async function runRailJob(plan, budget) {
+    if (railJob) return;
+    const g0 = game();
+    const job = { plan, budget, spent: 0, mi: g0.S.cur, cancel: false, parts: railParts(g0.CFG) };
+    railJob = job;
+    railPending = null;
+    railSay('準備排設鐵軌…');
+    let end;
+    while (ticking) await sleep(50);
+    ticking = true;
+    try {
+      end = await railLoop(job);
+    } catch (e) {
+      log('排設鐵軌時發生錯誤：', e);
+      end = '發生錯誤，先停下來（看 console）';
+    } finally {
+      ticking = false;
+      railJob = null;
+    }
+    const g = game();
+    if (g && !railHold(g)) ensureToolIs(g, 'hand'); // 手上不要留著軌道
+    const spent = '這次花了 ' + job.spent + ' 金幣';
+    const msg = end ? '鐵軌排設' + (end === '已停止' ? '已停止' : '沒做完：' + end) + '。' + spent + '。再匯入同一份規劃就會接著做' : '鐵軌排設完成，和規劃一模一樣。' + spent;
+    railSay(msg);
+    setNote(msg, 30000);
+    railLine = '';
+  }
+
+  function railSay(msg) {
+    railLine = msg;
+    railMsg = msg;
+    renderBadge(false);
+    syncRailUi();
+  }
+
+  // 讀進來的檔案 → 預覽
+  function takePlan(text) {
+    if (railJob) return;
+    railPending = null;
+    const g = game();
+    const r = g ? parsePlan(text) : { error: '遊戲還沒載入完，等進到農場再匯入' };
+    if (r.error) railMsg = r.error;
+    else {
+      const p = previewPlan(g, r.plan);
+      railMsg = p.text;
+      if (p.ok) railPending = { plan: r.plan, total: p.total };
+    }
+    syncRailUi();
+  }
+
+  // 按「開始排設」：重新估一次，和剛才看到的金額一樣才開始；不一樣就讓玩家看新的
+  function startPlan() {
+    const want = railPending, g = game();
+    if (!want || railJob || !g) return;
+    const p = previewPlan(g, want.plan);
+    if (p.ok && p.total <= want.total) {
+      runRailJob(want.plan, p.total);
+      return;
+    }
+    railPending = p.ok ? { plan: want.plan, total: p.total } : null;
+    railMsg = '剛才之後有變動，請再看一次：\n' + p.text;
+    syncRailUi();
+  }
+
+  function syncRailUi() {
+    if (!railUi) return;
+    railUi.text.textContent = railMsg;
+    railUi.box.style.display = railMsg ? 'block' : 'none';
+    railUi.go.style.display = railPending && !railJob ? '' : 'none';
+    railUi.stop.style.display = railPending || railJob ? '' : 'none';
+    railUi.stop.textContent = railJob ? '停止' : '取消';
+  }
+
+  // 設定視窗裡的匯入區：{ box（放在上面）, button（放在下面那排） }
+  function buildRailUi() {
+    const box = document.createElement('div');
+    Object.assign(box.style, { display: 'none', margin: '6px 0 2px', padding: '8px', border: '1px solid #6a8', borderRadius: '6px', maxHeight: '40vh', overflowY: 'auto' });
+    const text = document.createElement('div');
+    Object.assign(text.style, { whiteSpace: 'pre-line', fontSize: '12px' });
+    const mk = (label, primary, fn) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      styleBtn(b, primary);
+      Object.assign(b.style, { marginTop: '6px', marginRight: '8px' });
+      b.addEventListener('click', fn);
+      return b;
+    };
+    const go = mk('開始排設', true, startPlan);
+    const stop = mk('取消', false, () => {
+      if (railJob) railJob.cancel = true;
+      else {
+        railPending = null;
+        railMsg = '';
+      }
+      syncRailUi();
+    });
+    box.append(text, go, stop);
+    const file = document.createElement('input');
+    file.type = 'file';
+    file.accept = '.json,application/json';
+    file.style.display = 'none';
+    file.addEventListener('change', () => {
+      const f = file.files && file.files[0];
+      if (!f) return;
+      const read = f.size > PLAN_MAX_CHARS * 3 ? Promise.resolve(null) : f.text();
+      read.then(takePlan, () => takePlan(null));
+      file.value = ''; // 同一份檔案可以再選一次
+    });
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = '匯入鐵軌規劃';
+    button.title = '選規劃檔（.json）：先列出預計花費，按「開始排設」才會動工';
+    styleBtn(button, false);
+    button.addEventListener('click', () => file.click());
+    box.appendChild(file);
+    railUi = { box, text, go, stop };
+    syncRailUi();
+    return { box, button };
   }
 
   // ───────────────────────── 設定作物的輸入面板 ─────────────────────────
@@ -4530,6 +5095,11 @@
     cancelHotkeyCapture();
     settingsPanel.remove();
     settingsPanel = null;
+    railUi = null;
+    if (!railJob) {
+      railPending = null; // 關掉視窗＝取消還沒開始的規劃
+      railMsg = '';
+    }
     settingsRows.clear();
   }
 
@@ -4633,7 +5203,7 @@
     }
 
     const foot = document.createElement('div');
-    Object.assign(foot.style, { display: 'flex', gap: '8px', justifyContent: 'flex-end', padding: '8px 12px', borderTop: '1px solid #444' });
+    Object.assign(foot.style, { display: 'flex', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end', padding: '8px 12px', borderTop: '1px solid #444' });
     const resetAll = document.createElement('button');
     resetAll.type = 'button';
     resetAll.textContent = '全部恢復預設';
@@ -4660,7 +5230,6 @@
     exportBtn.textContent = '匯出這座島的地圖';
     exportBtn.title = '複製畫面上這座島的地形、建物與軌道（不含島名、金幣、倉庫），貼給別人規劃鐵軌用';
     styleBtn(exportBtn, false);
-    exportBtn.style.marginRight = 'auto'; // 靠左，和右邊的按鈕分開
     const exportText = document.createElement('textarea'); // 瀏覽器不給複製時才出現
     exportText.readOnly = true;
     Object.assign(exportText.style, { display: 'none', width: '100%', height: '90px', boxSizing: 'border-box', marginTop: '4px', font: '11px/1.3 monospace' });
@@ -4674,7 +5243,10 @@
         if (!ok && text) exportText.select();
       });
     });
-    foot.append(exportBtn, resetAll, closeBtn);
+    const rail = buildRailUi();
+    rail.button.style.marginRight = 'auto'; // 匯出、匯入靠左，和右邊的按鈕分開
+    head.appendChild(rail.box);
+    foot.append(exportBtn, rail.button, resetAll, closeBtn);
 
     box.append(head, body, foot);
     document.body.appendChild(box);
