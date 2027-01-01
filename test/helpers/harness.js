@@ -23,7 +23,7 @@ const FUNCS = [
   'openSettingsPanel', 'closeSettingsPanel', 'toggleSettingsPanel', 'syncSettingsPanel',
   'resolveCrop', 'waitFor', 'sellFlow', 'ensureToolIs', 'prepareTool', 'prepareCareTool', 'animalAway',
   'markAnimalTap', 'settlePopup', 'doFields', 'tick', 'onTick', 'setEnabled', 'setStatus', 'setNote',
-  'renderBadge', 'hotkeyLine', 'describeGame', 'runProbe', 'openCropPanel', 'closePanel', 'requestToggle',
+  'renderBadge', 'hotkeyLine', 'describeGame', 'runProbe', 'exportMap', 'runMapExport', 'openCropPanel', 'closePanel', 'requestToggle',
   'stripUrl', 'keyLabel', 'matchKey',
 ];
 const CONSTS = ['CONFIG', 'VERSION', 'NAME', 'BADGE_ID', 'PANEL_ID', 'cooldown', 'wetting', 'islandState',

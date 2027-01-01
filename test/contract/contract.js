@@ -515,6 +515,20 @@ module.exports = {
       ],
     },
     {
+      name: '匯出地圖用的欄位：軌道接法 cm／待命站 st246／通行板 xp、小屋方向 dir254、採集點、地形 ter242、列車 rail246（車頭單獨出去記在 sl）、運輸列車 tr269、機器人住處「島|格子|位子」',
+      game: [
+        "const isRail89 = T => !!(T && T.t === 'deco' && T.id === 'rail');",
+        "const r246 = mi => { S.rail246 = S.rail246 || {}; const R = S.rail246[mi] = S.rail246[mi] || {}; R.tr = R.tr || {};",
+        "if (id === 'rail_cross') T.xp = 1; else if (id === 'rail_station') T.st246 = 1;",
+        "const shX254 = mi => { const sh = shedOf84(mi); return !!(sh && sh.T.dir254 === 'x'); };",
+        "M.tiles[k] = { t: 'cp247', g: nb.g, n };",
+        "M.ter242 = M.ter242 || { g: {} };",
+        'const V = TR.sl || TR, gs = TN246.ghostSeconds ?? 40;',
+        "for (const tr of Object.values(S.tr269 || {})){ if (!tr || tr.at !== mi || !tr.mv) continue; for (const k of tr.mv.cells)",
+        "const [mi, k, i] = sk.split('|');",
+      ],
+    },
+    {
       name: '建材小屋（__farm243）：shedOf84(島) 有沒有小屋、room84(島) 剩幾份空位',
       game: [
         'window.__farm243 = { buyRobot: (k, i) => buyRobot(k, i), fleet: k => fleet(k), shedOf84, cap84, used84, room84,',

@@ -3,7 +3,7 @@
  *
  * 由 Tampermonkey 透過 @require 載入（設定見 skyfarm-auto.loader.user.js）。
  *
- * 功能（0.40.2）：
+ * 功能（0.41.0）：
  *   - Alt+Shift+S：跳出輸入框，輸入「這次要自動種植的作物」（中文名稱或代號皆可）；下拉建議由生長時間短的排到長的，後面標目前的成就獎牌（🥉銅／🥈銀／🥇金／💎白金）
  *   - Alt+Shift+A：開啟／關閉自動功能（每次載入頁面一律預設 OFF，不會記住 ON）；
  *                  還沒設定作物就按開啟時，會先跳出輸入框，確認後才開始
@@ -12,6 +12,8 @@
  *                  改過的值存在這個網站的 localStorage 的一個鍵（skyfarm-auto-settings），下次載入自動套用
  *                  （開關、作物、Alt+Shift+F 的暫時切換不存）。右下角的「⚙」按鈕也能開，不靠快速鍵；
  *                  快速鍵可以在視窗最下面的「快速鍵」那組改（要有 Alt、不含 Ctrl、彼此不重複）。新增 CONFIG 參數要同時加進 SCHEMA。
+ *   - 設定視窗最下面的「匯出這座島的地圖」：把畫面上這座島的地形、建物、軌道、列車與清地形機器人的位置複製成一段文字（唯讀），
+ *                  貼給別人就能照實際地圖規劃鐵軌。只放白名單欄位；島名、金幣、倉庫、作物進度、帳號都不放。
  *   - 設定的作物不會被記住（重新整理頁面就要重設），目前作物顯示在右下角標籤
  *   - 自動功能開啟後，只處理「設定的作物」，每個週期依序處理：
  *       1. 遊戲跳出「農產倉庫滿了」視窗 → 按「先不收成」，並標記要賣出
@@ -159,7 +161,7 @@
   'use strict';
 
   const NAME = 'SkyFarmAuto';
-  const VERSION = '0.40.2';
+  const VERSION = '0.41.0';
   const BADGE_ID = 'skyfarm-auto-badge';
   const PANEL_ID = 'skyfarm-auto-panel';
   const SETTINGS_PANEL_ID = 'skyfarm-auto-settings-panel';
@@ -3908,6 +3910,107 @@
     }
   }
 
+  // ───────────────────────── 匯出這座島的地圖（唯讀，給人規劃鐵軌用） ─────────────────────────
+
+  // 只輸出這些欄位（白名單）。新欄位要先確認不含個人資料再加
+  const MAP_TILE_KEYS = ['t', 'id', 'kind', 'g', 'n', 'rx', 'ry', 'dir', 'dir254', 'lvl', 'main', 'part', 'slots', 'cm', 'st246', 'xp', 'fen', 'stop', 'br247', 'sj251', 'bw248', 'bax248'];
+  const MAP_TERRAIN_KEYS = ['kind', 'vein', 'look', 'front', 'open', 'r'];
+  const MAP_ROBOTS = ['lumber', 'mine', 'grade']; // 會用礦車的三種：伐木、採礦、整地
+  const mapWord = (v) => typeof v === 'string' && /^[\w:.,-]{1,40}$/.test(v); // 代號才放；玩家自己打的字（中文、空白、符號）不放
+
+  function pickPlain(o, keys) {
+    const out = {};
+    for (const k of keys) {
+      const v = o[k];
+      if (v === true || (typeof v === 'number' && Number.isFinite(v)) || mapWord(v)) out[k] = v;
+    }
+    return out;
+  }
+
+  const mapCells = (a) => (Array.isArray(a) ? a.filter(mapWord) : []).join(' ');
+
+  // 畫面上這座島 → 一個只有代號與數字的物件。內容一樣的格子合併成一筆：[欄位, '3,4 3,5 …']
+  function exportMap(g) {
+    const { S } = g;
+    const mi = S.cur;
+    const M = S.maps[mi];
+    const groups = new Map();
+    for (const k in M.tiles) {
+      const T = M.tiles[k];
+      if (!T || !/^-?\d+,-?\d+$/.test(k)) continue;
+      const d = pickPlain(T, MAP_TILE_KEYS);
+      if (T.t === 'terrain' && typeof T.r === 'number' && T.r <= 0) d.empty = true; // 這一格已經採完
+      const sig = JSON.stringify(d);
+      if (groups.has(sig)) groups.get(sig)[1].push(k);
+      else groups.set(sig, [d, [k]]);
+    }
+    const terrain = {};
+    const ter = (M.ter242 && M.ter242.g) || {};
+    for (const id of Object.keys(ter)) {
+      if (!mapWord(id) || !ter[id]) continue;
+      terrain[id] = pickPlain(ter[id], MAP_TERRAIN_KEYS);
+      if (ter[id].core) terrain[id].core = pickPlain(ter[id].core, ['x0', 'y0', 'n']);
+    }
+    const trains = [];
+    const R = S.rail246 && S.rail246[mi];
+    for (const key of Object.keys((R && R.tr) || {})) {
+      const TR = R.tr[key];
+      if (!TR || !mapWord(key)) continue;
+      const at = TR.sl || TR; // 車頭單獨開出去時，位置記在 sl
+      trains.push(Object.assign({ key }, pickPlain(TR, ['n', 'st', 'lp', 'gk']), { cells: mapCells(at.cells), wait: Math.round(at.blk || 0) }));
+    }
+    // 島與島之間的運輸列車：停在這座島時也佔軌道
+    const transport = [];
+    for (const tr of Object.values(S.tr269 || {})) {
+      if (tr && tr.at === mi && tr.mv) transport.push(Object.assign(pickPlain(tr, ['sub']), { cells: mapCells(tr.mv.cells) }));
+    }
+    const robots = [];
+    for (const kind of MAP_ROBOTS) {
+      const list = S.fleet && S.fleet[kind];
+      for (const u of Array.isArray(list) ? list : []) {
+        const home = String((u && u.home) || '').split('|'); // 「島|格子|第幾個位子」
+        if (Number(home[0]) !== mi || !mapWord(home[1])) continue;
+        robots.push(Object.assign({ kind }, pickPlain(u, ['id', 'tier']), { on: u.on !== false, home: home[1] }));
+      }
+    }
+    return {
+      format: 'skyfarm-map/1',
+      helper: VERSION,
+      level: S.player.level, // 決定一列車最多掛幾節
+      island: mi + 1,
+      islands: S.maps.length,
+      blocks: (M.blocks || []).map((b) => [Number(b[0]), Number(b[1])]),
+      tiles: Array.from(groups.values(), ([d, ks]) => [d, ks.join(' ')]),
+      glass: mapCells(Object.keys(M.glass || {}).filter((k) => M.glass[k])),
+      terrain,
+      trains,
+      transport,
+      robots,
+    };
+  }
+
+  // 匯出並複製。done(ok, 訊息, 文字)：ok＝false 而且有文字時，要讓玩家自己選取複製
+  function runMapExport(done) {
+    const g = game();
+    if (!g) {
+      done(false, '遊戲還沒載入完，等進到農場再按', '');
+      return;
+    }
+    let text;
+    try {
+      text = JSON.stringify(exportMap(g));
+    } catch (err) {
+      log('匯出地圖失敗：', err);
+      done(false, '匯出失敗，請看 console', '');
+      return;
+    }
+    const what = '第 ' + (g.S.cur + 1) + ' 座島的地圖（' + Math.ceil(text.length / 1024) + ' KB）';
+    const manual = () => done(false, '瀏覽器不讓網頁複製，請在下面的框框裡按 Ctrl+A、Ctrl+C：' + what, text);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => done(true, '已複製' + what + '，直接貼上就可以', text), manual);
+    } else manual();
+  }
+
   // ───────────────────────── 設定作物的輸入面板 ─────────────────────────
 
   function closePanel() {
@@ -4552,7 +4655,26 @@
     closeBtn.textContent = '關閉';
     styleBtn(closeBtn, true);
     closeBtn.addEventListener('click', closeSettingsPanel);
-    foot.append(resetAll, closeBtn);
+    const exportBtn = document.createElement('button');
+    exportBtn.type = 'button';
+    exportBtn.textContent = '匯出這座島的地圖';
+    exportBtn.title = '複製畫面上這座島的地形、建物與軌道（不含島名、金幣、倉庫），貼給別人規劃鐵軌用';
+    styleBtn(exportBtn, false);
+    exportBtn.style.marginRight = 'auto'; // 靠左，和右邊的按鈕分開
+    const exportText = document.createElement('textarea'); // 瀏覽器不給複製時才出現
+    exportText.readOnly = true;
+    Object.assign(exportText.style, { display: 'none', width: '100%', height: '90px', boxSizing: 'border-box', marginTop: '4px', font: '11px/1.3 monospace' });
+    head.appendChild(exportText);
+    exportBtn.addEventListener('click', () => {
+      runMapExport((ok, msg, text) => {
+        if (settingsPanel !== box) return; // 複製完成前視窗已經關掉
+        settingsNote.textContent = msg;
+        exportText.value = ok ? '' : text;
+        exportText.style.display = !ok && text ? 'block' : 'none';
+        if (!ok && text) exportText.select();
+      });
+    });
+    foot.append(exportBtn, resetAll, closeBtn);
 
     box.append(head, body, foot);
     document.body.appendChild(box);
