@@ -3,8 +3,8 @@
  *
  * 由 Tampermonkey 透過 @require 載入（設定見 skyfarm-auto.loader.user.js）。
  *
- * 功能（0.40.0）：
- *   - Alt+Shift+S：跳出輸入框，輸入「這次要自動種植的作物」（中文名稱或代號皆可）；下拉建議由生長時間短的排到長的，後面標目前的成就獎牌（銅／銀／金／白金）
+ * 功能（0.40.1）：
+ *   - Alt+Shift+S：跳出輸入框，輸入「這次要自動種植的作物」（中文名稱或代號皆可）；下拉建議由生長時間短的排到長的，後面標目前的成就獎牌（🥉銅／🥈銀／🥇金／💎白金）
  *   - Alt+Shift+A：開啟／關閉自動功能（每次載入頁面一律預設 OFF，不會記住 ON）；
  *                  還沒設定作物就按開啟時，會先跳出輸入框，確認後才開始
  *   - Alt+Shift+D：唯讀診斷，輸出頁面與遊戲狀態摘要並複製到剪貼簿
@@ -159,7 +159,7 @@
   'use strict';
 
   const NAME = 'SkyFarmAuto';
-  const VERSION = '0.40.0';
+  const VERSION = '0.40.1';
   const BADGE_ID = 'skyfarm-auto-badge';
   const PANEL_ID = 'skyfarm-auto-panel';
   const SETTINGS_PANEL_ID = 'skyfarm-auto-settings-panel';
@@ -707,7 +707,8 @@
 
   // 作物目前的成就獎牌（遊戲「成就」裡的「牧草專家」「小麥專家」…，看收成的數量）：回傳最高的那一面，還沒拿到是 ''。
   // 遊戲把拿到的記在 S.ach.got[成就代號][階級]＝時間
-  const MEDALS = [['platinum', '白金'], ['gold', '金'], ['silver', '銀'], ['bronze', '銅']];
+  // 下拉建議是瀏覽器畫的，只能放文字、放不了圖片，所以用表情符號
+  const MEDALS = [['platinum', '💎白金'], ['gold', '🥇金'], ['silver', '🥈銀'], ['bronze', '🥉銅']];
   function cropMedal(g, id) {
     const a = ((g.CFG.achievements && g.CFG.achievements.list) || []).find((x) => x && x.stat === 'crop:' + id);
     const got = (a && g.S.ach && g.S.ach.got && g.S.ach.got[a.id]) || {};
@@ -3947,7 +3948,7 @@
         const medal = cropMedal(g, id);
         const opt = document.createElement('option');
         opt.value = c.name;
-        opt.label = (medal ? medal + '牌' : '無獎牌') + '｜' + fmtSec(c.growSeconds).replace(/ 0 [分秒]$/, '') + '｜' + id;
+        opt.label = (medal ? medal + '｜' : '') + fmtSec(c.growSeconds).replace(/ 0 [分秒]$/, '') + '｜' + id;
         list.appendChild(opt);
       }
       input.setAttribute('list', list.id);
