@@ -136,13 +136,44 @@ test('按「匯出這座島的地圖」：複製到剪貼簿並寫出是第幾�
   assert.equal(area(p).value || '', '');
 });
 
+test('按下匯出：按鈕自己變綠寫「已複製」，4 秒後變回來；連按會重新計時', async () => {
+  const ctx = island();
+  const b = button(open(ctx));
+  const idle = b.style.background;
+  b.click();
+  await flush();
+  assert.equal(b.textContent, '✓ 已複製，可以貼上');
+  assert.equal(b.style.background, '#2e8b3d');
+  await ctx.clock.advance(3000);
+  b.click();
+  await flush();
+  await ctx.clock.advance(3000);
+  assert.equal(b.textContent, '✓ 已複製，可以貼上', '第二次按要重新算 4 秒');
+  await ctx.clock.advance(1100);
+  assert.equal(b.textContent, '匯出這座島的地圖');
+  assert.equal(b.style.background, idle);
+});
+
+test('沒複製成功：按鈕變橘色、請玩家看上面的說明，也會變回來', async () => {
+  const ctx = island();
+  const b = button(open(ctx));
+  ctx.env.clip.fail = true;
+  b.click();
+  await flush();
+  assert.equal(b.textContent, '✗ 沒複製成功，看上面');
+  assert.equal(b.style.background, '#b3541e');
+  await ctx.clock.advance(4100);
+  assert.equal(b.textContent, '匯出這座島的地圖');
+});
+
 test('瀏覽器不給複製：把文字放進框框並選取，讓玩家自己複製；之後複製成功就收起來', async () => {
   const ctx = island();
   const p = open(ctx);
   let selected = 0;
   area(p).select = () => { selected += 1; };
   ctx.env.clip.fail = true;
-  button(p).click();
+  const b = button(p);
+  b.click();
   await flush();
   assert.match(noteText(p), /Ctrl\+C/);
   assert.equal(area(p).style.display, 'block');
@@ -150,7 +181,7 @@ test('瀏覽器不給複製：把文字放進框框並選取，讓玩家自己�
   assert.deepEqual(JSON.parse(area(p).value), exported(ctx));
   assert.equal(selected, 1);
   ctx.env.clip.fail = false;
-  button(p).click();
+  b.click();
   await flush();
   assert.equal(area(p).style.display, 'none');
   assert.equal(area(p).value, '');

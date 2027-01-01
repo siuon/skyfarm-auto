@@ -3,7 +3,7 @@
  *
  * 由 Tampermonkey 透過 @require 載入（設定見 skyfarm-auto.loader.user.js）。
  *
- * 功能（0.42.0）：
+ * 功能（0.42.1）：
  *   - Alt+Shift+S：跳出輸入框，輸入「這次要自動種植的作物」（中文名稱或代號皆可）；下拉建議由生長時間短的排到長的，後面標目前的成就獎牌（🥉銅／🥈銀／🥇金／💎白金）
  *   - Alt+Shift+A：開啟／關閉自動功能（每次載入頁面一律預設 OFF，不會記住 ON）；
  *                  還沒設定作物就按開啟時，會先跳出輸入框，確認後才開始
@@ -163,7 +163,7 @@
   'use strict';
 
   const NAME = 'SkyFarmAuto';
-  const VERSION = '0.42.0';
+  const VERSION = '0.42.1';
   const BADGE_ID = 'skyfarm-auto-badge';
   const PANEL_ID = 'skyfarm-auto-panel';
   const SETTINGS_PANEL_ID = 'skyfarm-auto-settings-panel';
@@ -4003,6 +4003,9 @@
     };
   }
 
+  const EXPORT_LABEL = '匯出這座島的地圖';
+  const EXPORT_FLASH_MS = 4000; // 按下匯出後，結果直接顯示在按鈕上多久
+
   // 匯出並複製。done(ok, 訊息, 文字)：ok＝false 而且有文字時，要讓玩家自己選取複製
   function runMapExport(done) {
     const g = game();
@@ -5227,17 +5230,29 @@
     closeBtn.addEventListener('click', closeSettingsPanel);
     const exportBtn = document.createElement('button');
     exportBtn.type = 'button';
-    exportBtn.textContent = '匯出這座島的地圖';
+    exportBtn.textContent = EXPORT_LABEL;
     exportBtn.title = '複製畫面上這座島的地形、建物與軌道（不含島名、金幣、倉庫），貼給別人規劃鐵軌用';
     styleBtn(exportBtn, false);
     const exportText = document.createElement('textarea'); // 瀏覽器不給複製時才出現
     exportText.readOnly = true;
     Object.assign(exportText.style, { display: 'none', width: '100%', height: '90px', boxSizing: 'border-box', marginTop: '4px', font: '11px/1.3 monospace' });
     head.appendChild(exportText);
+    // 說明寫在視窗最上面，離按鈕太遠會以為沒按到（使用者 2027-01-01）：按鈕自己也變色、換字幾秒
+    let flashTimer = null;
+    const flash = (ok) => {
+      clearTimeout(flashTimer);
+      exportBtn.textContent = ok ? '✓ 已複製，可以貼上' : '✗ 沒複製成功，看上面';
+      exportBtn.style.background = ok ? '#2e8b3d' : '#b3541e';
+      flashTimer = setTimeout(() => {
+        exportBtn.textContent = EXPORT_LABEL;
+        styleBtn(exportBtn, false);
+      }, EXPORT_FLASH_MS);
+    };
     exportBtn.addEventListener('click', () => {
       runMapExport((ok, msg, text) => {
         if (settingsPanel !== box) return; // 複製完成前視窗已經關掉
         settingsNote.textContent = msg;
+        flash(ok);
         exportText.value = ok ? '' : text;
         exportText.style.display = !ok && text ? 'block' : 'none';
         if (!ok && text) exportText.select();
