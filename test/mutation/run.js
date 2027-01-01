@@ -37,6 +37,7 @@ const MUTATIONS = [
   ["硫磺：不按小選單", " : kind === 'sulfur' ? 'sulfur' : null);", " : null);"],
   ["硫磺：不算進統計", "stats.sulfur += 1;", ""],
   ["回憶：演回憶時不暫停", "    ['rc272g', '遊戲正在回憶你離開的這段時間，暫停中（演完就繼續）'],\n", ""],
+  ["煙火：放煙火時不暫停", "    ['fw278', '遊戲正在放煙火，暫停中（放完就繼續）'],\n", ""],
   ["中途暫停：等待視窗時不檢查", "      stopIfHeld(game());\n", ""],
   ["中途暫停：短等待後不檢查", "    await sleep(ms);\n    stopIfHeld(g);\n", "    await sleep(ms);\n"],
   ["中途暫停：當成錯誤往外丟（會關掉自動功能）", "      if (e !== HELD) throw e;\n", "      throw e;\n"],

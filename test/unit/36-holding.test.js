@@ -14,6 +14,7 @@ const CASES = [
   ['gmv', /搬移溫室，暫停中/], ['mv246', /搬移軌道，暫停中/], ['mv247', /搬移採集點，暫停中/], ['mv254', /搬移柵欄，暫停中/],
   ['padMove', /搬移垃圾車停車場，暫停中/], ['mv', /搬移物件，暫停中/],
   ['rc272g', /回憶你離開的這段時間，暫停中/], // 演回憶時農場還在快轉（隔離副本實測 v0.39.0 會躲在蓋板後面收成、播種）
+  ['fw278', /放煙火，暫停中.*放完/], // 遊戲 2.78：鏡頭對著煙火，切島、開倉庫會打斷
 ];
 for (const [key, re] of CASES) {
   test('RT.' + key + '：不點格子、不切工具、寫出原因；放下之後照常做', async () => {
@@ -29,8 +30,19 @@ for (const [key, re] of CASES) {
   });
 }
 
+test('放煙火時不切去別座島（別座有事做也一樣），放完才去', async () => {
+  const ctx = boot({ tiles: {}, sel: { tool: 'hand' }, maps: [{ tiles: { '2,2': { t: 'weed' } } }] }, { flags: { islandMode: 'all' } });
+  ctx.world.RT.fw278 = { mi: 0, q: [], live: [] };
+  await run(ctx, 12);
+  assert.equal(ctx.world.S.cur, 0);
+  assert.ok(ctx.world.S.maps[1].tiles['2,2']);
+  ctx.world.RT.fw278 = null;
+  await run(ctx, 12);
+  assert.equal(ctx.world.S.maps[1].tiles['2,2'], undefined);
+});
+
 test('做到一半玩家開始多選、拿起東西：剩下的不做', async () => {
-  for (const key of ['osel277', 'plmv56', 'mv', 'rc272g']) {
+  for (const key of ['osel277', 'plmv56', 'mv', 'rc272g', 'fw278']) {
     const ctx = farm();
     ctx.world.afterAct = () => { ctx.world.RT[key] = { mi: 0, k: '9,9' }; };
     await run(ctx, 4);

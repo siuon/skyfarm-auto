@@ -8,7 +8,7 @@ function makeCfg() {
     meta: { configVersion: 'fixture', saveFormatVersion: 1 },
     // 種子列的分頁與作物分類（結構同官方 ui.trayTabs.seed／ui.cropGroups；分類只列測試用得到的作物）
     ui: {
-      trayTabs: { seed: [{ id: 'facility' }, { id: 'crops', label: '作物', groups: ['forage', 'grain'] }, { id: 'veg', label: '蔬果', groups: ['root', 'fruitveg'] }, { id: 'trees' }, { id: 'vines', label: '爬藤', ids: ['passion_fruit', 'kiwi'] }, { id: 'flowers', label: '花苗', groups: ['flower', 'herb'] }, { id: 'bfgarden' }] },
+      trayTabs: { seed: [{ id: 'facility' }, { id: 'crops', label: '作物', groups: ['forage', 'grain'] }, { id: 'veg', label: '蔬果', groups: ['root', 'fruitveg'] }, { id: 'trees' }, { id: 'timber', label: '木材樹' }, { id: 'vines', label: '爬藤', ids: ['passion_fruit', 'kiwi'] }, { id: 'flowers', label: '花苗', groups: ['flower', 'herb'] }, { id: 'bfgarden' }] },
       cropGroups: {
         groups: [
           { id: 'forage', label: '牧草', ids: ['pasture'] },

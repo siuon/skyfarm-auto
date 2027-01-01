@@ -434,6 +434,28 @@ module.exports = {
       ],
     },
     {
+      name: '放煙火（2.78 起）：RT.fw278 從開始放（或除夕倒數）到放完都有值，放完約 1 秒內變回 null；鏡頭會移過去、不在那座島時會切過去',
+      game: [
+        'A = cur || (RT.fw278 = { S, mi: o.mi,',
+        'if (pn - A.end > 800){ RT.fw278 = null; }',
+        'function fwStage278(list, w, dim){ if (S.cur !== w.mi) goIsland63(w.mi); fwPlay278(list, { ...w, dim }); }',
+        'if (A.S !== S){ RT.fw278 = null; return; }',
+        "const nx = A.q[0]; if (nx && pn - A.t0 > ",
+      ],
+    },
+    {
+      name: '播種工具停在「木材樹」分頁（2.79 起）時，點空林地會花錢種樹苗、點空田只跳提示，品項列也沒有作物——腳本播種前會先切回「作物」分頁',
+      game: [
+        "timTab279 = () => !!S && S.sel.tool === 'seed' && S.sel.seedTab === 'timber';",
+        'act = function(x, y){ if (timTab279() && !RT.mv && timberAct279(x, y)) return;',
+        "if (timTab279() && !RT.borrow34){ timberTray279(); return; }",
+      ],
+    },
+    {
+      name: '林地（2.79 起）是自己一種格子（T.t＝grove），不是田也不是果樹：腳本不認得就不會去點',
+      game: ["const isGrove279 = T => !!T && T.t === 'grove';", "M.tiles[k] = { t: 'grove', w: null };"],
+    },
+    {
       name: '農場時間：遊戲每秒補一次（S.lastSim＝補到哪），落後 30 分鐘以上才改成演回憶；輔助用它判斷「剛睡醒、遊戲還沒補」',
       game: [
         'setInterval(() => { if (!S) return; simulateTo(Date.now());',

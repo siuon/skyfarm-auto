@@ -51,6 +51,21 @@ test('蝴蝶園分頁（點地圖會種寄主植物）也一樣：先切回作�
   assert.equal(Object.values(ctx.world.M.tiles).filter((T) => T.crop).length, 3);
 });
 
+test('木材樹分頁（2.79，點空林地會花錢種樹苗、點空田只跳提示）：先切回作物分頁才播種', async () => {
+  const ctx = boot2({ seed: 'corn', seedTab: 'timber' });
+  await run(ctx, 8);
+  assert.equal(ctx.world.timberActs.length, 0);
+  assert.deepEqual(ctx.world.seedTabClicks, ['crops']);
+  assert.equal(Object.values(ctx.world.M.tiles).filter((T) => T.crop && T.crop.id === 'corn').length, 3);
+});
+
+test('林地、上面的木材樹（2.79）：不開墾、不砍、不剷，旁邊的雜草照清', async () => {
+  const ctx = boot({ sel: { tool: 'hand' }, tiles: { '0,0': { t: 'grove', w: null }, '1,0': { t: 'grove', w: { id: 'timber_birch', up: 1 } }, '2,0': { t: 'weed' } } });
+  await run(ctx, 6);
+  assert.deepEqual(ctx.world.acts.map((a) => a.k || a.x + ',' + a.y), ['2,0']);
+  assert.equal(ctx.t.stats.clean, 1);
+});
+
 test('花苗分頁（品項列只有花苗、沒有玉米項目）與果樹分頁：切回作物分頁就找得到玉米', async () => {
   for (const tab of ['flowers', 'trees']) {
     const ctx = boot2({ seedTab: tab, seedFac: undefined, seed: 'wheat' });

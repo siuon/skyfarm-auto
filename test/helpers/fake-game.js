@@ -173,15 +173,15 @@ function attachWorld(env, o = {}) {
   }
   const tabBtn = {};
   const grpBtn = {};
-  world.seedTabClicks = []; world.groupClicks = []; world.facilityActs = []; world.bfActs = [];
+  world.seedTabClicks = []; world.groupClicks = []; world.facilityActs = []; world.bfActs = []; world.timberActs = [];
   function rebuildSeedTray() {
     if (!o.seedTray) return;
     const tab = S.sel.seedTab || 'crops', g = curGroup();
     for (const id of Object.keys(CFG.crops)) {
       const el = trayItem[id];
       el.hidden = isVine(id) ? tab !== 'vines' : !(tab === 'crops' && groupOf(id) === g);
-      // 花苗分頁：品項列整個換成花苗，作物項目不在畫面結構裡
-      if (tab === 'flowers') doc._q1.delete('#tray .item[data-id="' + id + '"]');
+      // 花苗、木材樹分頁：品項列整個換掉，作物項目不在畫面結構裡
+      if (tab === 'flowers' || tab === 'timber') doc._q1.delete('#tray .item[data-id="' + id + '"]');
       else doc.q1('#tray .item[data-id="' + id + '"]', el);
     }
     const lit = litTab(), shown = (SEED_TABS.find((t) => t.id === lit) || {}).groups || [];
@@ -193,7 +193,7 @@ function attachWorld(env, o = {}) {
     }
   }
   if (o.seedTray) {
-    for (const id of o.noTabBar ? [] : ['facility', 'crops', 'veg', 'trees', 'vines', 'flowers', 'bfgarden']) {
+    for (const id of o.noTabBar ? [] : ['facility', 'crops', 'veg', 'trees', 'timber', 'vines', 'flowers', 'bfgarden']) {
       if (id === 'vines' && o.noVineTab) continue;
       const b = new FakeEl(doc, 'button');
       b.dataset.tab = id;
@@ -512,6 +512,7 @@ function attachWorld(env, o = {}) {
     if (tool === 'hand' && T && T.t === 'device' && CFG.devices[T.id] && CFG.devices[T.id].kind === 'hive') { tapHive(T); return; }
     if (tool === 'seed' && S.sel.seedTab === 'facility' && S.sel.seedFac) { world.facilityActs.push(k); return; }
     if (tool === 'seed' && S.sel.seedTab === 'bfgarden') { world.bfActs.push(k); return; }
+    if (tool === 'seed' && S.sel.seedTab === 'timber') { world.timberActs.push(k); return; } // 2.79：空田、草地只跳提示，空林地會種樹苗（花錢）
     if (tool !== 'hand' && tool !== 'seed') return;
     if (T && T.t === 'soil') {
       if (T.crop) {
