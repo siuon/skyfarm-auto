@@ -173,10 +173,11 @@ function attachWorld(env, o = {}) {
   }
   const tabBtn = {};
   const grpBtn = {};
-  world.seedTabClicks = []; world.groupClicks = []; world.facilityActs = []; world.bfActs = []; world.timberActs = [];
+  world.seedTabClicks = []; world.groupClicks = []; world.facilityActs = []; world.bfActs = []; world.timberActs = []; world.timberPicks = []; world.onTimberTab = []; world.groveAsks = []; world.wood = [];
   function rebuildSeedTray() {
     if (!o.seedTray) return;
     const tab = S.sel.seedTab || 'crops', g = curGroup();
+    world.onTimberTab.forEach((f) => f(tab === 'timber'));
     for (const id of Object.keys(CFG.crops)) {
       const el = trayItem[id];
       el.hidden = isVine(id) ? tab !== 'vines' : !(tab === 'crops' && groupOf(id) === g);
@@ -243,6 +244,14 @@ function attachWorld(env, o = {}) {
   addTray('org', () => { S.sel.care = 'org'; });
   addTray('chem', () => { S.sel.care = 'chem'; }); // 腳本絕不該選這兩個：點下去會記成 chemUsed
   addTray('pesticide', () => { S.sel.care = 'pesticide'; });
+  // 木材樹的樹苗（官方 timberTray279）：只有停在「木材樹」分頁時才在畫面結構裡
+  for (const id of Object.keys(CFG.forest279.trees)) {
+    addTray(id, () => { S.sel.seedTimber = id; world.timberPicks.push(id); });
+    const el = trayItem[id], sel = '#tray .item[data-id="' + id + '"]';
+    doc._q1.delete(sel);
+    world.onTimberTab.push((on) => { if (on) doc.q1(sel, el); else doc._q1.delete(sel); });
+  }
+  world.onTimberTab.forEach((f) => f(S.sel.seedTab === 'timber'));
   world.toolBtn = toolBtn; world.trayItem = trayItem;
   if (o.lockedTray) for (const id of o.lockedTray) trayItem[id].classList.add('locked');
 
@@ -419,8 +428,40 @@ function attachWorld(env, o = {}) {
     showPopup(buttons, k);
   }
 
+  // ───── 林地與木材樹（官方 g225）─────
+  // o.wood = { ore, shed }：每座島剩的空位（陣列＝一座島一組；shed 是 null＝沒有建材小屋）；o.stump＝每次砍完會不會留下樹樁
+  const woodRooms = Array.isArray(o.wood) ? o.wood : S.maps.map(() => Object.assign({ ore: 0, shed: 500 }, o.wood));
+  world.woodRooms = woodRooms;
+  const groveAsk = (why) => { world.groveAsks.push(why); modalTitle.textContent = why; modal.hidden = false; }; // 遊戲跳出確認視窗
+  function chop(T) {
+    const D = CFG.forest279.trees[T.w.id], R = woodRooms[S.cur];
+    if (R.ore + (R.shed || 0) < D.wood) { groveAsk('這棵砍不了'); return; }
+    if (o.chopBroken) return;
+    const a = Math.min(D.wood, R.ore); R.ore -= a; if (D.wood > a) R.shed -= D.wood - a;
+    world.wood.push([S.cur, D.wood]);
+    T.w = (typeof o.stump === 'function' ? o.stump() : o.stump) ? { id: T.w.id, up: env.clock.now + D.seconds * 1000, s: 1 } : null;
+  }
+  function tapGrove(T) { // 官方 groveTap279：收成、播種（不在木材樹分頁）工具
+    if (!T.w) { world.toasts.push('空的林地'); return; }
+    if (T.w.up <= env.clock.now) { chop(T); return; }
+    if (T.w.s) groveAsk('樹樁'); else world.toasts.push('還沒長好');
+  }
+
   function actCore(x, y) {
     const k = x + ',' + y, T = M.tiles[k], tool = S.sel.tool;
+    if (tool === 'seed' && S.sel.seedTab === 'timber') { // 官方 timberAct279：只有空林地種得下去，其他格照「收成」處理
+      world.timberActs.push(k);
+      if (!T || (T.t === 'soil' && !T.crop && !T.flower)) { world.toasts.push('木材樹要種在林地上'); return; }
+      if (T.t === 'grove' && !T.w) {
+        if (S.sel.none49) { world.toasts.push('先從下面選一種樹苗'); return; }
+        const id = S.sel.seedTimber || Object.keys(CFG.forest279.trees)[0], D = CFG.forest279.trees[id];
+        if (S.player.coins >= D.cost && !o.plantBroken) { S.player.coins -= D.cost; T.w = { id, up: env.clock.now + D.seconds * 1000 }; }
+        return;
+      }
+      S.sel.tool = 'hand';
+      try { actCore(x, y); } finally { S.sel.tool = 'seed'; }
+      return;
+    }
     // 播種／照顧等「要先選一個」的工具：沒選時，只有「既有的東西」點得動，空地與雜草都擋下
     // 官方 noSelBlocks49：沒有東西、或是雜草 → 擋；播種工具 → 只有「空田」擋（播種要有選種子）；照顧工具 → 一律擋
     if (S.sel.none49 && ITEM_TOOLS.includes(tool)) {
@@ -437,6 +478,7 @@ function attachWorld(env, o = {}) {
       showPopup([['button[data-oe2543="tile"]', mkBtn('oe2543', 'tile', () => { world.efSkip = true; try { actCore(x, y); } finally { world.efSkip = false; } })]], k);
       return;
     }
+    if (T && T.t === 'grove' && (tool === 'hand' || tool === 'seed')) { tapGrove(T); return; }
     // 溫泉（官方 onTap277／onMenu277）：收成工具點溫泉格跳小選單；「收硫磺」照建材小屋的空位收，收不下的留著
     if (T && T.t === 'deco' && T.id === 'onsen' && tool === 'hand') {
       const q = Math.floor(S.on277.q), H = o.onsen;
@@ -512,7 +554,6 @@ function attachWorld(env, o = {}) {
     if (tool === 'hand' && T && T.t === 'device' && CFG.devices[T.id] && CFG.devices[T.id].kind === 'hive') { tapHive(T); return; }
     if (tool === 'seed' && S.sel.seedTab === 'facility' && S.sel.seedFac) { world.facilityActs.push(k); return; }
     if (tool === 'seed' && S.sel.seedTab === 'bfgarden') { world.bfActs.push(k); return; }
-    if (tool === 'seed' && S.sel.seedTab === 'timber') { world.timberActs.push(k); return; } // 2.79：空田、草地只跳提示，空林地會種樹苗（花錢）
     if (tool !== 'hand' && tool !== 'seed') return;
     if (T && T.t === 'soil') {
       if (T.crop) {
@@ -1095,6 +1136,8 @@ function attachWorld(env, o = {}) {
   world.facUse = o.facUse || {};
   if (o.facUse) S.fac270 = { ord: { list: [], wait: [] }, o: {} };
   if (!o.noFacApi) win.__farm2725 = { avail: () => { world.availCalls = (world.availCalls || 0) + 1; if (o.facBroken) throw new Error('壞掉'); return { raw: (id) => Math.max(0, (S.inv[id] || 0) - (world.facUse[id] || 0)) }; } };
+  if (!o.noGroveApi) win.__farm279 = { room: (mi) => ({ ore: woodRooms[mi].ore, shed: woodRooms[mi].shed ?? 0 }) };
+  if (!o.noShedApi) win.__farm243 = { shedOf84: (mi) => (woodRooms[mi].shed === null ? null : { k: '9,9' }), room84: () => 0 };
   // 溫泉與建材小屋（官方 __farm277o.info、__farm243）：o.onsen = { mi, cells, q, shed: 有沒有小屋, room: 小屋剩幾份空位 }
   world.sulfur = 0; // 收進小屋的硫磺
   if (o.onsen) {

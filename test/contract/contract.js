@@ -59,6 +59,7 @@ module.exports = {
     // 種子列的分頁（設施／作物／果樹／花苗／蝴蝶園）與作物分類（穀物、豆類…）：腳本要像真人一樣一步一步切到「作物 → 穀物 → 玉米」
     { prefix: 'button[data-af2672="bath"]', game: ['data-af2672="${v}"', "b('bath', img('ui_tool_water'), L.bath,"] }, // 點髒了的寵物跳出的小選單（#pick53）裡的「梳毛」（貓）／「洗澡」（狗）
     { prefix: '#trayTabs button[data-tab="', game: ["TTAB.id = 'trayTabs'", 'data-tab="${c.id}"'] },
+    { prefix: '#trayTabs button[data-tab="timber"]', game: ['data-tab="${c.id}"', "tabsBar(TTABS.seed, 'timber', seedTabPick);"] }, // 補種樹苗：「播種 → 木材樹」分頁
     { prefix: '#cgrp62 button[data-cg62="', game: ["CGB62.id = 'cgrp62'", 'data-cg62="${c.id}"'] },
     { prefix: 'button[data-oe2543="tile"]', game: ['data-oe2543="tile"'] }, // 「這一格有：」選單
     { prefix: 'button[data-ck248="feed"]', game: ['data-ck248'] }, // 餓了的雞鴨小選單
@@ -452,8 +453,45 @@ module.exports = {
       ],
     },
     {
-      name: '林地（2.79 起）是自己一種格子（T.t＝grove），不是田也不是果樹：腳本不認得就不會去點',
-      game: ["const isGrove279 = T => !!T && T.t === 'grove';", "M.tiles[k] = { t: 'grove', w: null };"],
+      name: '林地（2.79 起）：T.t＝grove，T.w＝{ id 樹種, up 長好的時間, s 樹樁 }，空的是 null；收成工具點長好的就砍，沒留樹樁時 w 變回 null',
+      game: [
+        "const isGrove279 = T => !!T && T.t === 'grove';",
+        "M.tiles[k] = { t: 'grove', w: null };",
+        'const left279 = (W, now = Date.now()) => Math.max(0, Math.min(TIM279[W.id].seconds, (W.up - now) / 1000));',
+        'const ready279 = T => isGrove279(T) && !!T.w && left279(T.w) <= 0;',
+        "if (['hand', 'seed', 'plow'].includes(tool)){ if (ready279(T)){ chop279(T, cx, cy); afterAction(); } else info279(M, k, T); return true; }",
+        'putWood279(mi, n); const st = Math.random() < (FRC279.stumpChance || 0); T.w = st ? grow279(id, 1) : null;',
+      ],
+    },
+    {
+      name: '砍樹的木材放哪裡（__farm279.room）：副島先礦產貨架、再建材小屋；兩邊合起來放不下就不砍並跳視窗',
+      game: [
+        'function room279(mi){ const o = oreOf194(mi); return { ore: o && o.k != null ? oreFree194(o) : 0, shed: shedOf84(mi) ? Math.max(0, fullCap194(mi) - used84(mi)) : 0 }; }',
+        'if (R0.ore + R0.shed < n){ noRoom279(mi, id); return; }',
+        'window.__farm279 = { left: left279, ready: ready279, room: room279,',
+      ],
+    },
+    {
+      name: '還沒長好的樹樁點了會跳「剷掉樹樁」確認視窗（腳本只點長好的）',
+      game: ["if (W.s && lf > D.seconds / 2) ask279(`${D.name}樹樁`"],
+    },
+    {
+      name: '補種樹苗：播種工具＋「木材樹」分頁＋選好樹苗（S.sel.seedTimber、沒有 none49）點空林地，花 D.cost 金幣',
+      game: [
+        "if (isGrove279(T) && !T.w){ if (S.sel.none49) toast('先從下面選一種樹苗，再點林地'); else { plantTimber279(M, k, T, cx, cy); afterAction(); } return true; }",
+        'spend(D.cost), [])) return; T.w = grow279(id);',
+        "el = trayItem('timber', id, D.name,",
+        'S.sel.seedTimber = id; S.sel.none49 = false; UIbuildTray(); updateHint(); }; tray.appendChild(el); }',
+      ],
+    },
+    {
+      name: '成就獎牌：拿到的階級記在 S.ach.got[成就代號][bronze／silver／gold／platinum]；作物的成就 stat 是 crop:作物代號',
+      game: [
+        "const TIERS39 = ['bronze', 'silver', 'gold', 'platinum'];",
+        "if (st.startsWith('crop:')) return s[st] || 0;",
+        'if (v >= need && !G[tier]){ G[tier] = Date.now();',
+        'function ach39(){ const A = S.ach = S.ach || {}; A.s = A.s || {}; A.got = A.got || {};',
+      ],
     },
     {
       name: '農場時間：遊戲每秒補一次（S.lastSim＝補到哪），落後 30 分鐘以上才改成演回憶；輔助用它判斷「剛睡醒、遊戲還沒補」',

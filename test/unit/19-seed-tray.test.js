@@ -59,8 +59,8 @@ test('木材樹分頁（2.79，點空林地會花錢種樹苗、點空田只跳�
   assert.equal(Object.values(ctx.world.M.tiles).filter((T) => T.crop && T.crop.id === 'corn').length, 3);
 });
 
-test('林地、上面的木材樹（2.79）：不開墾、不砍、不剷，旁邊的雜草照清', async () => {
-  const ctx = boot({ sel: { tool: 'hand' }, tiles: { '0,0': { t: 'grove', w: null }, '1,0': { t: 'grove', w: { id: 'timber_birch', up: 1 } }, '2,0': { t: 'weed' } } });
+test('林地（2.79）：本來就空著的、還沒長好的都不點，旁邊的雜草照清', async () => {
+  const ctx = boot({ sel: { tool: 'hand' }, tiles: { '0,0': { t: 'grove', w: null }, '1,0': { t: 'grove', w: { id: 'timber_birch', up: Number.MAX_SAFE_INTEGER } }, '2,0': { t: 'weed' } } });
   await run(ctx, 6);
   assert.deepEqual(ctx.world.acts.map((a) => a.k || a.x + ',' + a.y), ['2,0']);
   assert.equal(ctx.t.stats.clean, 1);

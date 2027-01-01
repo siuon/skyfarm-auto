@@ -123,6 +123,37 @@ test('輸入面板：輸入法組字中的 Enter（選字）不算確認；Esc �
   assert.equal(e.t.targetCrop.id, 'wheat', '確認鈕');
 });
 
+test('輸入建議：生長時間短的排前面；後面標目前最高的成就獎牌、生長時間、代號', () => {
+  const e = load();
+  const world = attachWorld(e, { level: 3 });
+  const T = 1700000000000;
+  world.S.ach = { got: { crop_wheat: { bronze: T, silver: T, gold: T, platinum: T }, crop_pasture: { bronze: T, silver: T }, crop_tomato: { bronze: T }, harvest: { gold: T } } };
+  e.key('KeyS');
+  const opts = parts(panelOf(e)).options;
+  const secs = opts.map((o) => Object.values(world.CFG.crops).find((c) => c.name === o.value).growSeconds);
+  assert.deepEqual(secs, [...secs].sort((a, b) => a - b));
+  assert.ok(new Set(secs).size > 3);
+  const label = (n) => opts.find((o) => o.value === n).label;
+  assert.equal(label('小麥'), '白金牌｜2 分｜wheat');
+  assert.equal(label('牧草'), '銀牌｜1 分｜pasture');
+  assert.equal(label('番茄'), '銅牌｜5 分｜tomato');
+  assert.equal(label('玉米'), '無獎牌｜30 分｜corn');
+});
+
+test('輸入建議：金牌；舊存檔沒有成就資料、設定裡沒有這個作物的成就，都照樣列出來', () => {
+  const e = load();
+  const world = attachWorld(e, { level: 3 });
+  world.S.ach = { got: { crop_corn: { bronze: 1, gold: 3, goldOld: 1 } } };
+  e.key('KeyS');
+  const label = (n) => parts(panelOf(e)).options.find((o) => o.value === n).label;
+  assert.equal(label('玉米'), '金牌｜30 分｜corn');
+  e.key('KeyS');
+  delete world.S.ach;
+  delete world.CFG.achievements;
+  e.key('KeyS');
+  assert.equal(label('玉米'), '無獎牌｜30 分｜corn');
+});
+
 test('輸入面板：面板開著時，開關鍵與設定鍵都當作取消；輸入建議只列已解鎖的作物', () => {
   const e = load();
   attachWorld(e, { level: 3 });

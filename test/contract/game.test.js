@@ -73,6 +73,23 @@ test('記著「現在這座島的哪一格」的旗標就是已知的這些；�
   for (const k of [...held, 'padMove']) assert.ok(script.includes("    ['" + k + "', '你"), '腳本的 HOLDING 少了 ' + k);
 });
 
+test('設定 forest279：每種木材樹都有樹苗價錢、生長時間、木材份數；都在「木材樹」分頁裡', () => {
+  const trees = CFG.forest279.trees;
+  assert.ok(Object.keys(trees).length >= 3);
+  for (const [id, D] of Object.entries(trees)) assert.ok(D.name && isNum(D.cost) && isNum(D.seconds) && isNum(D.wood), id);
+  assert.deepEqual(CFG.ui.trayTabs.seed.find((t) => t.id === 'timber').ids.slice().sort(), Object.keys(trees).sort());
+});
+
+test('設定 achievements：每種作物剛好一個成就，四階叫銅／銀／金／白金（輸入建議標的獎牌）', () => {
+  const A = CFG.achievements;
+  for (const id of Object.keys(CFG.crops)) {
+    const hit = A.list.filter((a) => a.stat === 'crop:' + id);
+    assert.equal(hit.length, 1, id);
+    assert.equal(hit[0].tiers.length, 4, id);
+  }
+  assert.deepEqual(['bronze', 'silver', 'gold', 'platinum'].map((k) => A.tierNames[k]), ['銅', '銀', '金', '白金']);
+});
+
 test('設定 rules：澆水與動物堆疊上限', () => {
   const R = CFG.rules;
   assert.ok(isNum(R.moistMaxLevel) && R.moistMaxLevel > 0);

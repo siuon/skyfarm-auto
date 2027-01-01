@@ -3,8 +3,8 @@
  *
  * 由 Tampermonkey 透過 @require 載入（設定見 skyfarm-auto.loader.user.js）。
  *
- * 功能（0.39.3）：
- *   - Alt+Shift+S：跳出輸入框，輸入「這次要自動種植的作物」（中文名稱或代號皆可）
+ * 功能（0.40.0）：
+ *   - Alt+Shift+S：跳出輸入框，輸入「這次要自動種植的作物」（中文名稱或代號皆可）；下拉建議由生長時間短的排到長的，後面標目前的成就獎牌（銅／銀／金／白金）
  *   - Alt+Shift+A：開啟／關閉自動功能（每次載入頁面一律預設 OFF，不會記住 ON）；
  *                  還沒設定作物就按開啟時，會先跳出輸入框，確認後才開始
  *   - Alt+Shift+D：唯讀診斷，輸出頁面與遊戲狀態摘要並複製到剪貼簿
@@ -113,6 +113,10 @@
  *      22. 賣設定的作物時，留下加工廠接了的訂單、排了的生產單還要用的份（CONFIG.keepForOrders，預設開）；其餘照賣。
  *      23. 溫泉結出來的硫磺 → 點溫泉、按小選單的「收硫磺」，收進那座島的建材小屋（CONFIG.autoCollectSulfur，預設開；免費、不佔農產倉庫，不會賣）。
  *          建材小屋是木材、石頭、礦石共用的，塞滿了清地形機器人會停工，所以收完至少留 CONFIG.sulfurKeepFree 份空位，不夠就先不收。
+ *      24. 林地上長好的木材樹 → 用收成工具點一下砍掉（CONFIG.autoChopTimber，預設開；免費）。木材放進那座島的礦產貨架（副島）、建材小屋，不佔農產倉庫；
+ *          放不下、或放進去之後小屋剩不到 CONFIG.timberKeepFree 份空位就先不砍（放不下時點了，遊戲會跳視窗）。還沒長好的樹、樹樁絕不點。
+ *          砍完沒留下樹樁的那一格 → 補種同一種樹苗（CONFIG.autoReplantTimber，預設開；會花金幣，種完至少留 CONFIG.minCoinsAfterTimber）。
+ *          只補腳本自己砍的那幾格：你自己砍的、本來就空著的林地不種，也不開墾林地。要補哪一種只記在記憶體，重新整理頁面就忘了。
  *       你在加工廠或練習場裡時整個暫停：遊戲這時會把「點格子」改送給加工廠，回到農場就繼續。
  *       你正在搬東西、多選溫泉／魚池／溫室、拿著水底燈或生長燈時也整個暫停（見 HOLDING）：這時點格子會變成選取、放下或取消。
  *       遊戲在演「回憶您離開的這段時間」時也整個暫停：農場還停在過去、正在快轉，演完就繼續。
@@ -155,7 +159,7 @@
   'use strict';
 
   const NAME = 'SkyFarmAuto';
-  const VERSION = '0.39.3';
+  const VERSION = '0.40.0';
   const BADGE_ID = 'skyfarm-auto-badge';
   const PANEL_ID = 'skyfarm-auto-panel';
   const SETTINGS_PANEL_ID = 'skyfarm-auto-settings-panel';
@@ -238,6 +242,10 @@
     autoPickShards: true, // 隕石落下時噴在地上的隕石碎塊：用「收成」工具撿起來（免費、不佔農產倉庫，不撿也不會消失；蓋橋墩用）
     autoCollectSulfur: true, // 溫泉每 8 小時結一次的硫磺（最多存 3 次，滿了就不再結）：收進那座島的建材小屋（免費、不佔農產倉庫，不會賣）
     sulfurKeepFree: 50, // 收完硫磺，建材小屋至少要還剩這麼多空位；小屋和木材、石頭、礦石共用，滿了清地形機器人會停工
+    autoChopTimber: true, // 林地上長好的木材樹自動砍（「收成」工具點一下，免費）；木材進那座島的礦產貨架、建材小屋，不佔農產倉庫
+    timberKeepFree: 50, // 砍下來的木材放進建材小屋後，小屋至少要還剩這麼多空位；只放得進礦產貨架的那部分不受限
+    autoReplantTimber: true, // 腳本砍完、沒留下樹樁的那一格，補種同一種樹苗（會花金幣：白樺 10、松樹 30、闊葉樹 70）
+    minCoinsAfterTimber: 100, // 補種樹苗後至少要剩多少金幣
     petFoodLowPerPet: 4, // 狗（貓）飼料的庫存低於「狗（貓）的隻數 × 這個數」，或有狗（貓）餓著，就補貨
     petFoodTargetPerPet: 10, // 補貨補到每隻這麼多份（一次買 10 份，一次最多買 5 次）
     minCoinsAfterBuyPetFood: 100, // 買飼料後至少要剩多少金幣
@@ -296,7 +304,7 @@
 
   const newStats = () => ({
     harvest: 0, plant: 0, water: 0, pest: 0, pick: 0, sellRuns: 0,
-    clean: 0, fruit: 0, fish: 0, machine: 0, feed: 0, honey: 0, meat: 0, parts: 0, hops: 0, petFood: 0, fert: 0, rat: 0, groom: 0, chase: 0, rescue: 0, dump: 0, bug: 0, bugFree: 0, specimen: 0, mushroom: 0, truffle: 0, shard: 0, sulfur: 0,
+    clean: 0, fruit: 0, fish: 0, machine: 0, feed: 0, honey: 0, meat: 0, parts: 0, hops: 0, petFood: 0, fert: 0, rat: 0, groom: 0, chase: 0, rescue: 0, dump: 0, bug: 0, bugFree: 0, specimen: 0, mushroom: 0, truffle: 0, shard: 0, sulfur: 0, timber: 0, sapling: 0,
   });
   let stats = newStats();
   const wetting = new Set(); // 正在澆到目標濕度的格子（避免在門檻附近來回澆）
@@ -306,6 +314,7 @@
   let sellBlockedUntil = 0; // 賣不出東西時的暫停時間
   let weedSellOffUntil = 0; // 賣出確認視窗裡沒辦法把雜草數量調到「留下保留量」時，這段時間內賣出就不帶雜草（設定作物照賣）
   const cooldown = new Map(); // 格子座標 → { kind, until, fails }，避免對同一格狂點
+  const replant = new Map(); // 島編號|座標 → 樹種：腳本砍掉、等著補種同一種樹苗的林地
   const partsBlocked = new Map(); // 充電樁種類 → 換耗材沒成功時，暫停到什麼時候再試
   const partsWhy = new Map(); // 充電樁種類 → 還沒換成的原因（寫在右下角標籤上）
   let shelfHint = ''; // 別座島因為轉運貨架放不下（或還沒設好）而沒收的東西，寫在狀態列
@@ -633,6 +642,26 @@
     } catch (e) { return null; } // 遊戲沒有這些介面（舊版、改版）：不收
   }
 
+  // 木材樹（遊戲 2.79 起）：林地是 { t: 'grove', w }，w＝{ id 樹種, up 長好的時間, s 1＝從樹樁再長的 }，空林地 w 是 null。
+  // 只有「長好了」才能點：點還沒長好的樹樁，遊戲會跳「剷掉樹樁」的確認視窗。
+  const timberKinds = (CFG) => (CFG.forest279 && CFG.forest279.trees) || {};
+  const ripeTimber = (T, CFG) => (T && T.t === 'grove' && T.w && T.w.up <= Date.now() && timberKinds(CFG)[T.w.id]) || null;
+  const emptyGrove = (T) => !!T && T.t === 'grove' && !T.w;
+  // 砍下來的 n 份木材放得下嗎（planned＝這一輪已經排了幾份）：放得下回傳 ''，不行就回傳原因。
+  // 遊戲的規則：副島先放礦產貨架，剩下的放建材小屋；主島只有建材小屋。空位直接問遊戲（不扣主島的「保留空間」，那只擋採集機器人）
+  function timberWhy(mi, n, planned) {
+    let ore, shed, hasShed;
+    try {
+      hasShed = !!window.__farm243.shedOf84(mi);
+      ({ ore, shed } = window.__farm279.room(mi));
+    } catch (e) { /* 遊戲沒有這些介面（舊版、改版）：不砍 */ }
+    if (!Number.isFinite(ore) || !Number.isFinite(shed)) return '讀不到建材小屋的空位';
+    const toShed = Math.max(0, planned + n - ore); // 礦產貨架放滿之後，要進小屋的份數
+    if (toShed === 0) return '';
+    if (!hasShed) return ore > 0 ? '礦產貨架只剩 ' + ore + ' 份空位，也沒有建材小屋' : '這座島沒有建材小屋';
+    return shed - toShed >= CONFIG.timberKeepFree ? '' : '建材小屋只剩 ' + shed + ' 份空位（要保留 ' + CONFIG.timberKeepFree + ' 份）';
+  }
+
   // 倉庫裡設定的作物（含有機版）有幾個
   const targetStock = (S) =>
     targetCrop ? (S.inv[targetCrop.id] || 0) + (S.inv['org_' + targetCrop.id] || 0) : 0;
@@ -674,6 +703,15 @@
       if ((L.unlocks || []).includes(id)) return L.level;
     }
     return 1;
+  }
+
+  // 作物目前的成就獎牌（遊戲「成就」裡的「牧草專家」「小麥專家」…，看收成的數量）：回傳最高的那一面，還沒拿到是 ''。
+  // 遊戲把拿到的記在 S.ach.got[成就代號][階級]＝時間
+  const MEDALS = [['platinum', '白金'], ['gold', '金'], ['silver', '銀'], ['bronze', '銅']];
+  function cropMedal(g, id) {
+    const a = ((g.CFG.achievements && g.CFG.achievements.list) || []).find((x) => x && x.stat === 'crop:' + id);
+    const got = (a && g.S.ach && g.S.ach.got && g.S.ach.got[a.id]) || {};
+    return (MEDALS.find(([tier]) => got[tier]) || [])[1] || '';
   }
 
   // 把使用者輸入的文字對應到作物：先找「名稱或代號完全相同」，沒有再找「包含」，必須剛好一種
@@ -1999,6 +2037,24 @@
     return true;
   }
 
+  // 準備好「播種 → 木材樹」分頁，並選好要補種的樹苗。分頁、樹苗要一步一步切，每個週期做一步。
+  // 回傳 true＝可以點了；false＝這個週期只做了準備動作；null＝找不到分頁或樹苗（遊戲改版）、還沒解鎖。
+  function prepareTimber(g, id) {
+    const sel = g.S.sel;
+    if (!ensureToolIs(g, 'seed')) return false;
+    if (sel.seedTab !== 'timber') {
+      const tab = document.querySelector('#trayTabs button[data-tab="timber"]');
+      if (!tab) return null;
+      tab.click();
+      return false;
+    }
+    if (!sel.none49 && sel.seedTimber === id) return true;
+    const item = document.querySelector('#tray .item[data-id="' + id + '"]');
+    if (!item || item.classList.contains('locked')) return null;
+    item.click();
+    return false;
+  }
+
   // 動物會在島上走來走去。牠走離家超過約 0.55 格時，遊戲不把「點牠的家那一格」當成點到動物：
   // 真人是直接點畫面上看得到的動物（或蛋窩），遊戲自己會先換算成「點到哪一隻」，再用牠的家的座標呼叫 act，
   // 並在 RT.lastAnimalTap 記下這次點的是誰（400 毫秒內有效）。我們不是用滑鼠點，所以牠不在家時要補上同一個記號，
@@ -2174,6 +2230,16 @@
     let bfHeld = 0; // 成熟了、但上面有還沒長大的蝴蝶所以先不收的格數
     let unaffordable = 0; // 空田、但金幣不夠買種子所以還沒種的格數
     let growing = 0; // 還在長的設定作物格數
+    const saplings = []; // 要補種樹苗的林地（用「播種 → 木材樹」分頁點）：[格子, 'sapling', 樹種]
+    let woodPlanned = 0; // 這一輪已經排了幾份木材
+    let timberHeld = 0; // 長好了、但木材放不下所以先不砍的棵數
+    let timberHint = '';
+    let saplingPoor = 0; // 等著補種、但金幣不夠的格數
+    let saplingNeed = 0;
+    for (const key of replant.keys()) {
+      // 那一格已經不是空的林地（你自己種了、剷掉了、搬動了地圖）：不用補了
+      if (key.startsWith(mi + '|') && !emptyGrove(M.tiles[key.slice(key.indexOf('|') + 1)])) replant.delete(key);
+    }
     let minLeft = Infinity; // 其中最快還要幾秒成熟（照濕潤時的速度算，乾的會更久）
 
     // 長蟲的格子要抓蟲；連續抓不掉就不再卡住這格。回傳 true＝這格交給抓蟲處理，其他動作先跳過
@@ -2200,6 +2266,33 @@
     for (const k in M.tiles) {
       const T = M.tiles[k];
       if (!T) continue;
+
+      // 林地：長好的木材樹砍掉；腳本砍空的補種同一種。還在長的、樹樁、本來就空著的都不碰
+      if (T.t === 'grove') {
+        const cdg = cooldown.get(ck(k));
+        const resting = !!cdg && cdg.until > now;
+        const tree = ripeTimber(T, CFG);
+        if (tree && CONFIG.autoChopTimber) {
+          const why = timberWhy(mi, tree.wood, woodPlanned);
+          if (why) {
+            timberHeld += 1;
+            timberHint = why;
+          } else if (!resting) {
+            pickups.push([k, 'timber']);
+            woodPlanned += tree.wood;
+          }
+        } else if (CONFIG.autoReplantTimber && replant.has(ck(k))) {
+          const id = replant.get(ck(k));
+          const need = timberKinds(CFG)[id].cost + CONFIG.minCoinsAfterTimber;
+          if (S.player.coins < need) {
+            saplingPoor += 1;
+            saplingNeed = need;
+          } else if (!resting) {
+            saplings.push([k, 'sapling', id]);
+          }
+        }
+        continue;
+      }
 
       // 橡樹下的松露：先撿，這棵樹其他的事（扶正）等撿完再說——點下去一定先變成撿松露
       if (hasTruffle(T)) {
@@ -2508,6 +2601,9 @@
       if (!(cds && cds.until > now)) pickups.push([sulfur.k, 'sulfur']);
     }
 
+    if (timberHeld > 0) hints.push(timberHeld + ' 棵長好的木材樹先不砍：' + timberHint);
+    if (saplingPoor > 0) hints.push(saplingPoor + ' 格林地先不補種：金幣不夠（要 ' + saplingNeed + '，有 ' + Math.floor(S.player.coins) + '）');
+
     // 地上的昆蟲遺體：撿起來做成標本（不佔農產倉庫）
     const specimens = [];
     if (CONFIG.autoPickSpecimens) {
@@ -2591,7 +2687,7 @@
 
     // 一次只用一種工具：抓蟲要「照顧」工具、播種／收成／魚池要「播種」工具、撿東西要「收成」工具、澆水要「澆水」工具。
     // 目前的工具還有事做就繼續用，做完才換，避免每個週期都來回切換；
-    // 要換時優先順序是抓蟲 > 播種收成魚池 > 撿東西雜物 > 澆水。
+    // 要換時優先順序是抓蟲 > 播種收成魚池 > 撿東西雜物 > 澆水 > 補種樹苗（也是「播種」工具，但要換到「木材樹」分頁，所以另外算一種、排最後）。
     if (blockedBag || (blockedPick && !shelf)) {
       hints.push('倉庫沒空位，暫停收地上的東西、果樹、魚、機器成品、蜂蜜、肉用動物、菇、松露');
       if (CONFIG.autoSell) wantSell = true; // 賣掉設定的作物騰出空間
@@ -2604,11 +2700,12 @@
       seed: harvests.length + plants.length + pools.length > 0,
       hand: handQueue.length > 0,
       water: waters.length + tilts.length > 0, // 扶正也用澆水工具
+      timber: saplings.length > 0,
     };
     if (dry) return { work: Object.values(work).some(Boolean), needSell: wantSell, shelfNote };
     if (wantSell) needSell = true;
     const tool = S.sel.tool;
-    const pickMode = () => (work[tool] ? tool : ['care', 'seed', 'hand', 'water'].find((m) => work[m]));
+    const pickMode = () => (work[tool] ? tool : ['care', 'seed', 'hand', 'water', 'timber'].find((m) => work[m]));
     let mode = pickMode();
     // 「照顧」工具這個週期用哪個選項：有蟲先抓（捉蟲），沒有蟲才施有機肥
     const careOpt = pests.length + rescues.length > 0 ? 'catch' : 'org';
@@ -2621,6 +2718,18 @@
         mode = pickMode();
       } else if (!r) {
         switching(careOpt === 'catch' ? '照顧／捉蟲' : '照顧／有機肥');
+        return { work: true };
+      }
+    }
+    // 一次補一種樹苗：手上已經選著的那種優先，少切一次
+    const sapId = mode !== 'timber' ? null : (saplings.find((s) => s[2] === S.sel.seedTimber) || saplings[0])[2];
+    if (mode === 'timber') {
+      const r = prepareTimber(g, sapId);
+      if (r === null) {
+        hints.push('選不到要補種的樹苗（遊戲改版？）');
+        mode = undefined;
+      } else if (!r) {
+        switching('播種 → 木材樹');
         return { work: true };
       }
     }
@@ -2648,6 +2757,8 @@
         return { work: true };
       }
       queue = handQueue;
+    } else if (mode === 'timber') {
+      queue = saplings.filter((s) => s[2] === sapId);
     } else {
       if (!prepareTool(g)) return { work: true }; // prepareTool 自己會寫明是在切工具、還是種子用不了
       queue = harvests.map((k) => [k, 'harvest']).concat(plants.map((k) => [k, 'plant']), pools);
@@ -2674,6 +2785,7 @@
         dead: 0,
         machineOut: 0,
         machineInput: 0,
+        tree: null,
       };
 
       // 安全閘：每一種動作點下去之前，都重新確認那一格現在確實還是我們要處理的東西
@@ -2736,6 +2848,18 @@
         if (!sj || sj.k !== k) continue;
         before.sulfur = sj.q;
       }
+      // 木材樹：現在確實長好了、木材也還放得下（不然遊戲會跳視窗），而且是「收成」工具
+      if (kind === 'timber') {
+        const tree = ripeTimber(T0, CFG);
+        if (!tree || S.sel.tool !== 'hand' || timberWhy(mi, tree.wood, 0)) continue;
+        before.tree = T0.w;
+      }
+      // 補種樹苗：分頁、選著的樹苗都對（不然會種錯、或變成別的動作），那格還是空的林地，金幣也還夠
+      if (kind === 'sapling') {
+        if (S.sel.tool !== 'seed' || S.sel.seedTab !== 'timber' || S.sel.none49 || S.sel.seedTimber !== extra) break;
+        if (S.player.coins < timberKinds(CFG)[extra].cost + CONFIG.minCoinsAfterTimber) break;
+        if (!emptyGrove(T0)) continue;
+      }
       if ((kind === 'weed' || kind === 'weedball' || kind === 'debris') && (!T0 || T0.t !== kind)) continue;
       // 扶正：一定要是「澆水」工具（收成／移除／收回工具對裝飾的意思都不一樣），而且那格現在確實還歪著、倒著
       if ((kind === 'tilt' || kind === 'fence') && S.sel.tool !== 'water') break;
@@ -2791,6 +2915,8 @@
       else if (kind === 'specimen') ok = deadBugsAt(g, mi, x, y) < before.dead;
       else if (kind === 'shard') ok = !shardLies(g, mi, k);
       else if (kind === 'sulfur') ok = Math.floor(S.on277.q) < before.sulfur;
+      else if (kind === 'timber') ok = !!T && T.t === 'grove' && T.w !== before.tree;
+      else if (kind === 'sapling') ok = !!T && !!T.w && T.w.id === extra;
       else if (kind === 'tilt') ok = !T || T.t !== 'deco' || !T.tilt;
       else if (kind === 'fence') ok = !T || T.t !== 'deco' || !T.fallen;
       else if (kind === 'pool') {
@@ -2824,6 +2950,12 @@
           stats.shard += 1;
         } else if (kind === 'sulfur') {
           stats.sulfur += 1;
+        } else if (kind === 'timber') {
+          stats.timber += 1;
+          if (emptyGrove(T) && CONFIG.autoReplantTimber) replant.set(ck(k), before.tree.id); // 留下樹樁的會自己再長，不用補
+        } else if (kind === 'sapling') {
+          stats.sapling += 1;
+          replant.delete(ck(k));
         } else if (kind === 'honey') {
           stats.honey += 1;
         } else if (kind === 'mushroom') {
@@ -2895,6 +3027,7 @@
     islandState.clear();
     cooldown.clear(); // 冷卻、澆水記錄的鍵是「島編號|座標」，換存檔後就對不上了
     wetting.clear();
+    replant.clear();
     partsBlocked.clear();
     partsWhy.clear();
   }
@@ -3467,7 +3600,7 @@
       );
       lines.push(
         '果樹 ' + stats.fruit + '｜魚池 ' + stats.fish + '｜機器 ' + stats.machine + '｜雜物 ' + stats.clean +
-          '｜餵食 ' + stats.feed
+          '｜餵食 ' + stats.feed + '｜砍樹 ' + stats.timber + '｜種樹苗 ' + stats.sapling
       );
       lines.push('蜂蜜 ' + stats.honey + '｜出貨 ' + stats.meat + '｜換耗材 ' + stats.parts + '｜寵物飼料 ' + stats.petFood + '｜施肥 ' + stats.fert + '｜抓老鼠 ' + stats.rat + '｜梳毛 ' + stats.groom + '｜趕天敵 ' + stats.chase + '｜救護 ' + stats.rescue + '｜倒垃圾 ' + stats.dump + '｜昆蟲 ' + stats.bug + '｜放生 ' + stats.bugFree + '｜標本 ' + stats.specimen + '｜收菇 ' + stats.mushroom + '｜松露 ' + stats.truffle + '｜隕石碎塊 ' + stats.shard + '｜收硫磺 ' + stats.sulfur);
       if (islandLine) lines.push(islandLine);
@@ -3579,6 +3712,7 @@
     const trees = { total: 0, ripe: 0, pest: 0 };
     const hives = { total: 0, withHoney: 0, jars: 0 }; // 蜂箱：有幾個、幾個存著蜂蜜、共幾罐
     const mushrooms = { rooms: 0, ready: 0, empty: 0, truffles: 0 }; // 菇菇室：有幾間、幾間有菇可收、幾間空著；橡樹下有幾顆松露
+    const timber = { groves: 0, ripe: 0, empty: 0, toReplant: replant.size }; // 林地：幾格、幾棵長好了、幾格空著；全部的島等著補種幾格
     const machines = {}; // 機器代號 → { total, working, output（有成品等著收的台數）}
     // 動物：餓了幾隻、需要多少飼料、倉庫有多少；長大待出貨的肉用動物；產物型剩幾輪壽命
     const animals = { total: 0, hungry: 0, producersWithProduct: 0, meatReadyToShip: 0, lastCycles: 0, feedNeed: {}, feedStock: {} };
@@ -3593,6 +3727,11 @@
         trees.total += 1;
         if (treeReady(T, CFG)) trees.ripe += 1;
         if (T.pest) trees.pest += 1;
+      }
+      if (T && T.t === 'grove') {
+        timber.groves += 1;
+        if (ripeTimber(T, CFG)) timber.ripe += 1;
+        if (emptyGrove(T)) timber.empty += 1;
       }
       if (hasTruffle(T)) mushrooms.truffles += 1;
       if (T && T.t === 'building' && T.id === 'mushroom_room') {
@@ -3682,6 +3821,7 @@
       pools,
       hives,
       mushrooms,
+      timber,
       shardsOnGround: S.met272 && Array.isArray(S.met272.gnd) ? S.met272.gnd.length : 0, // 地上還沒撿的隕石碎塊
       sulfurWaiting: Math.floor((S.on277 && S.on277.q) || 0), // 溫泉結好還沒收的硫磺份數
       machines,
@@ -3797,15 +3937,17 @@
       borderRadius: '4px',
     });
 
-    // 已解鎖的作物當作輸入建議
+    // 已解鎖的作物當作輸入建議：生長時間短的排前面，後面標成就獎牌、生長時間、代號（輸入代號也找得到）
     if (g) {
       const list = document.createElement('datalist');
       list.id = PANEL_ID + '-list';
-      for (const [id, c] of Object.entries(g.CFG.crops)) {
+      const crops = Object.entries(g.CFG.crops).sort(([, a], [, b]) => a.growSeconds - b.growSeconds);
+      for (const [id, c] of crops) {
         if (unlockLevel(g.CFG, id) > g.S.player.level) continue;
+        const medal = cropMedal(g, id);
         const opt = document.createElement('option');
         opt.value = c.name;
-        opt.label = id;
+        opt.label = (medal ? medal + '牌' : '無獎牌') + '｜' + fmtSec(c.growSeconds).replace(/ 0 [分秒]$/, '') + '｜' + id;
         list.appendChild(opt);
       }
       input.setAttribute('list', list.id);
@@ -4003,8 +4145,12 @@
       bool('autoDumpTrash', '垃圾車來時自動倒垃圾', '飛天垃圾車／資源回收車每天 16:00 起輪流停在每座島（3 座以上每座約 10 分鐘），停著時用「收成」工具點垃圾站倒垃圾：一般垃圾每袋 5 金幣、污水每 100 滴 1 金幣、資源回收每袋 +5。沒人倒的話 3 天（或滿了 1 天）後車子派機器人代收，費用 ×3、回收也改收費。全島輪流時會切到車停的那座島。注意：16:00 時遊戲分頁要開著、在前景。'),
       num('minCoinsAfterDumpTrash', '倒垃圾後至少保留金幣', '倒完垃圾金幣要還有這麼多才倒（回收獎勵比垃圾費多時不受限）。', 0, 10000000, '金幣'),
     ]],
-    ['果樹、魚池、蜂箱、菇菇室、機器', [
+    ['果樹、木材樹、魚池、蜂箱、菇菇室、機器', [
       bool('autoHarvestTrees', '採果樹', '果樹結果了自動採收（倉庫放得下才收）。'),
+      bool('autoChopTimber', '砍長好的木材樹', '林地上的木材樹長好了就自動砍，不花錢。木材放進那座島的礦產貨架、建材小屋，不佔農產倉庫，也不會幫你賣。放不下就先不砍，樹會留著。'),
+      num('timberKeepFree', '砍樹要保留的建材小屋空位', '木材放進建材小屋後，小屋至少要還剩這麼多空位才砍。小屋和石頭、礦石、硫磺共用，滿了清地形的機器人會停工。', 0, 100000, '份'),
+      bool('autoReplantTimber', '砍完補種同一種樹苗', '輔助砍完、沒留下樹樁的那一格，補種同一種樹苗（會花金幣：白樺 10、松樹 30、闊葉樹 70）。你自己砍的、本來就空著的林地不會種。重新整理頁面後，之前還沒補的就不補了。'),
+      num('minCoinsAfterTimber', '補種樹苗後至少保留金幣', '種完金幣要還有這麼多才種。', 0, 10000000, '金幣'),
       bool('autoHarvestFish', '收魚', '魚池裡長成的魚自動收成（倉庫放得下才收；不會補魚苗）。'),
       bool('autoFeedFish', '餵魚', '魚餓了就餵，只用倉庫現有的飼料，不夠就不餵、不自動買（預設關閉）。'),
       bool('autoCollectHoney', '收蜂蜜', '蜂箱裡存的蜂蜜自動收進倉庫（倉庫放得下才收；只點有蜂蜜的蜂箱）。'),

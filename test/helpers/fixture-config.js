@@ -23,6 +23,12 @@ function makeCfg() {
     rules: { moistMaxLevel: 4, waterPerTap: 1, animalStackMax: 0, droughtWitherSeconds: 14400 },
     // 天敵（結構同官方 predators：點 3 下趕走、出現後給 60 秒、柵欄擋不住；只放腳本讀得到的欄位）
     predators: { weasel: { name: '黃鼠狼', level: 9 }, fox: { name: '狐狸', level: 10 }, wolf: { name: '野狼', level: 12 }, approachSeconds: 60, chaseTaps: 3, fencesStop: false },
+    // 造林（結構同官方 forest279；成就同官方 achievements.list，只放測試用得到的）
+    forest279: { name: '林地', plowCost: 20, stumpChance: 0.2, trees: { timber_birch: { name: '白樺', cost: 10, seconds: 28800, wood: 4 }, timber_oak: { name: '闊葉樹', cost: 70, seconds: 172800, wood: 32 } } },
+    achievements: { list: [
+      { id: 'harvest', stat: 'harvest', tiers: [100, 1000, 10000, 100000] },
+      ...['wheat', 'corn', 'tomato', 'pasture'].map((id) => ({ id: 'crop_' + id, stat: 'crop:' + id, tiers: [100, 1000, 5000, 10000] })),
+    ] },
     levels: [
       { level: 1, unlocks: ['wheat', 'pasture', 'egg_hen'] },
       { level: 2, unlocks: ['corn', 'corn_cake_machine'] },
