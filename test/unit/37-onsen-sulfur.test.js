@@ -52,7 +52,7 @@ test('建材小屋：收完剛好留 50 份就收，少 1 份就不收並寫原�
   const ctx = boot({ tiles: {}, onsen: { q: 9, room: 58 } });
   await run(ctx, 4);
   assert.deepEqual(taps(ctx), []);
-  assert.match(ctx.t.status, /溫泉的硫磺先不收：建材小屋只剩 58 份空位（要保留 50 份）/);
+  assert.match(ctx.t.status, /溫泉的硫磺有 9 份先不收：這座島的建材小屋只剩 58 份空位（要保留 50 份）/);
   ctx.world.onsen.room = 100;
   await run(ctx, 4);
   assert.equal(ctx.world.sulfur, 9);
@@ -62,7 +62,7 @@ test('那座島沒有建材小屋：不點、寫原因', async () => {
   const ctx = boot({ tiles: {}, onsen: { q: 9, shed: false } });
   await run(ctx, 4);
   assert.deepEqual(taps(ctx), []);
-  assert.match(ctx.t.status, /溫泉的硫磺先不收：這座島沒有建材小屋/);
+  assert.match(ctx.t.status, /溫泉的硫磺有 9 份先不收：這座島沒有建材小屋/);
 });
 
 test('遊戲沒有這些介面、讀到的空位不是數字、溫泉格已經不在：不點，也不會出錯', async () => {
@@ -114,9 +114,66 @@ test('溫泉在別座島：全島輪流會過去收，不會在這座島點；�
   assert.deepEqual(taps(cur), []);
 });
 
-test('這座島同座標也有一格沒連著噴氣孔的溫泉：硫磺在別座島，這裡不點、也不寫原因', async () => {
+test('這座島同座標也有一格沒連著噴氣孔的溫泉：硫磺在別座島，這裡不點，寫的是那座島', async () => {
   const ctx = boot({ tiles: { '4,4': { t: 'deco', id: 'onsen' } }, maps: [{ tiles: {} }], onsen: { mi: 1, q: 9 } }, { flags: { islandMode: 'current' } });
+  ctx.env.win.__farm243.shedOf84 = () => ({ k: '9,9' }); // 兩座島都有建材小屋：不能因為這座也有小屋就點
   await run(ctx, 5);
   assert.deepEqual(taps(ctx), []);
-  assert.doesNotMatch(ctx.t.status, /硫磺/);
+  assert.match(ctx.t.status, /硫磺有 9 份在第 2 座島/);
+});
+
+test('溫泉在別座島、收不了：在這座島的標籤也寫得出原因；診斷也有', async () => {
+  const mk = (onsen, flags) => boot({ tiles: {}, maps: [{ tiles: {} }], onsen: Object.assign({ mi: 1, q: 43.5 }, onsen) }, { flags: Object.assign({ islandMode: 'all' }, flags) });
+  const cases = [
+    [mk({ room: 92 }), /溫泉的硫磺有 43 份先不收：第 2 座島的建材小屋只剩 92 份空位（要保留 50 份）/],
+    [mk({ shed: false }), /溫泉的硫磺有 43 份先不收：第 2 座島沒有建材小屋/],
+    [mk({}, { skipIslands: [2] }), /溫泉的硫磺有 43 份在第 2 座島，那座島設成略過，不會過去收/],
+    [mk({}, { islandMode: 'current' }), /溫泉的硫磺有 43 份在第 2 座島，現在只處理目前這座島，不會過去收（Alt\+Shift\+F 切到全島輪流）/],
+  ];
+  for (const [ctx, why] of cases) {
+    await run(ctx, 6);
+    assert.deepEqual(taps(ctx), []);
+    assert.equal(ctx.world.S.cur, 0);
+    assert.match(ctx.t.status, why);
+    assert.equal(ctx.t.status.split('硫磺').length, 2, '只寫一次');
+    assert.match(ctx.t.describeGame().sulfurNote, why);
+  }
+});
+
+test('人就在溫泉那座島：略過、只做這座都照收，不會寫「不會過去收」', async () => {
+  for (const flags of [{ islandMode: 'current' }, { islandMode: 'all', skipIslands: [1] }]) {
+    const ctx = boot({ tiles: {}, maps: [{ tiles: {} }], onsen: { mi: 0, q: 9 } }, { flags });
+    assert.equal(ctx.t.describeGame().sulfurNote, '');
+    await run(ctx, 6);
+    assert.equal(ctx.world.sulfur, 9);
+  }
+});
+
+test('收得下、沒有硫磺、功能關掉、讀不到溫泉、溫泉沒連著噴氣孔：沒有原因可寫', () => {
+  for (const islandMode of ['all', 'current']) {
+    const note = (o, flags) => boot(Object.assign({ tiles: {}, maps: [{ tiles: {} }] }, o), { flags: Object.assign({ islandMode }, flags) }).t.describeGame().sulfurNote;
+    if (islandMode === 'all') assert.equal(note({ onsen: { mi: 1, q: 9 } }), '');
+    assert.equal(note({ onsen: { mi: 1, q: 0.5, shed: false } }), '');
+    assert.equal(note({ onsen: { mi: 1, q: 9, shed: false } }, { autoCollectSulfur: false }), '');
+    assert.equal(note({ noOnsenApi: true, onsen: { mi: 1, q: 9, shed: false } }), '');
+    assert.equal(note({ onsen: { mi: 1, q: 9, shed: false, cells: [] } }), '');
+    assert.equal(note({}), '');
+  }
+});
+
+test('點了好幾次都沒收到：標籤寫出來；點一次沒成功還不寫', async () => {
+  const ctx = boot({ tiles: {}, onsen: { q: 9 }, sulfurBroken: true });
+  await run(ctx, 2);
+  assert.equal(ctx.world.acts.length, 1);
+  assert.equal(ctx.t.describeGame().sulfurNote, '');
+  await run(ctx, 12);
+  assert.ok(ctx.world.acts.length >= 2);
+  assert.match(ctx.t.status, /溫泉的硫磺有 9 份，在這座島點了好幾次都沒收到，隔一陣子再試/);
+});
+
+test('診斷摘要（Alt+Shift+D）也看得到硫磺不收的原因', async () => {
+  const ctx = boot({ tiles: {}, onsen: { q: 9, shed: false } });
+  ctx.t.runProbe();
+  await run(ctx, 1);
+  assert.match(ctx.doc.getElementById('skyfarm-auto-badge').textContent, /診斷：[\s\S]*溫泉的硫磺有 9 份先不收：這座島沒有建材小屋/);
 });

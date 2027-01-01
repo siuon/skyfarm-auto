@@ -3,7 +3,7 @@
  *
  * 由 Tampermonkey 透過 @require 載入（設定見 skyfarm-auto.loader.user.js）。
  *
- * 功能（0.40.1）：
+ * 功能（0.40.2）：
  *   - Alt+Shift+S：跳出輸入框，輸入「這次要自動種植的作物」（中文名稱或代號皆可）；下拉建議由生長時間短的排到長的，後面標目前的成就獎牌（🥉銅／🥈銀／🥇金／💎白金）
  *   - Alt+Shift+A：開啟／關閉自動功能（每次載入頁面一律預設 OFF，不會記住 ON）；
  *                  還沒設定作物就按開啟時，會先跳出輸入框，確認後才開始
@@ -159,7 +159,7 @@
   'use strict';
 
   const NAME = 'SkyFarmAuto';
-  const VERSION = '0.40.1';
+  const VERSION = '0.40.2';
   const BADGE_ID = 'skyfarm-auto-badge';
   const PANEL_ID = 'skyfarm-auto-panel';
   const SETTINGS_PANEL_ID = 'skyfarm-auto-settings-panel';
@@ -635,11 +635,34 @@
       const T = k ? g.S.maps[mi].tiles[k] : null;
       if (!T || T.t !== 'deco' || T.id !== 'onsen') return null;
       const shed = window.__farm243;
-      if (!shed.shedOf84(mi)) return { why: '這座島沒有建材小屋' };
+      if (!shed.shedOf84(mi)) return { why: '沒有建材小屋' };
       const room = shed.room84(mi);
-      if (!(room - q >= CONFIG.sulfurKeepFree)) return { why: '建材小屋只剩 ' + room + ' 份空位（要保留 ' + CONFIG.sulfurKeepFree + ' 份）' };
+      if (!(room - q >= CONFIG.sulfurKeepFree)) return { why: '的建材小屋只剩 ' + room + ' 份空位（要保留 ' + CONFIG.sulfurKeepFree + ' 份）' };
       return { k, q };
     } catch (e) { return null; } // 遊戲沒有這些介面（舊版、改版）：不收
+  }
+  // 硫磺結好了卻不會去收的原因（給標籤、診斷看）；會收、沒有硫磺、功能關掉都回傳 ''。
+  // 溫泉在別座島也要寫：不然玩家只看到溫泉上的「收硫磺」一直在，不知道為什麼沒收（2026 年使用者回報）
+  function sulfurNote(g) {
+    const q = Math.floor((g.S.on277 && g.S.on277.q) || 0);
+    if (!CONFIG.autoCollectSulfur || !(q >= 1)) return '';
+    let at;
+    try {
+      const I = window.__farm277o.info();
+      at = I.cells.length ? I.mi : -1;
+    } catch (e) { return ''; }
+    if (!g.S.maps[at]) return '';
+    const here = at === g.S.cur;
+    const isle = here ? '這座島' : '第 ' + (at + 1) + ' 座島';
+    if (!here && CONFIG.islandMode !== 'all') {
+      return '溫泉的硫磺有 ' + q + ' 份在' + isle + '，現在只處理目前這座島，不會過去收（' + keyLabel(CONFIG.islandKey) + ' 切到全島輪流）';
+    }
+    if (!here && CONFIG.skipIslands.includes(at + 1)) return '溫泉的硫磺有 ' + q + ' 份在' + isle + '，那座島設成略過，不會過去收';
+    const job = sulfurJob(g, at);
+    if (!job) return '';
+    if (job.why) return '溫泉的硫磺有 ' + q + ' 份先不收：' + isle + job.why;
+    const cd = cooldown.get(at + '|' + job.k);
+    return cd && cd.kind === 'sulfur' && cd.fails > 0 ? '溫泉的硫磺有 ' + q + ' 份，在' + isle + '點了好幾次都沒收到，隔一陣子再試' : '';
   }
 
   // 木材樹（遊戲 2.79 起）：林地是 { t: 'grove', w }，w＝{ id 樹種, up 長好的時間, s 1＝從樹樁再長的 }，空林地 w 是 null。
@@ -2596,7 +2619,8 @@
 
     // 溫泉的硫磺：點溫泉、按小選單的「收硫磺」（進建材小屋，不佔農產倉庫）
     const sulfur = sulfurJob(g, mi);
-    if (sulfur && sulfur.why && !dry) hints.push('溫泉的硫磺先不收：' + sulfur.why);
+    const sulfurWhy = dry ? '' : sulfurNote(g);
+    if (sulfurWhy) hints.push(sulfurWhy);
     if (sulfur && sulfur.k) {
       const cds = cooldown.get(ck(sulfur.k));
       if (!(cds && cds.until > now)) pickups.push([sulfur.k, 'sulfur']);
@@ -3825,6 +3849,7 @@
       timber,
       shardsOnGround: S.met272 && Array.isArray(S.met272.gnd) ? S.met272.gnd.length : 0, // 地上還沒撿的隕石碎塊
       sulfurWaiting: Math.floor((S.on277 && S.on277.q) || 0), // 溫泉結好還沒收的硫磺份數
+      sulfurNote: sulfurNote(g), // 硫磺不會去收的原因（空字串＝會收，或沒有硫磺）
       machines,
       animals,
       autoBuyFeedSetting: !!(S.settings && S.settings.autoBuyFeed),
@@ -3861,6 +3886,7 @@
         '\n動物：' + G.animals.total + ' 隻｜餓了 ' + G.animals.hungry + '｜長大待出貨 ' + G.animals.meatReadyToShip +
         '｜蜂蜜 ' + G.hives.jars + ' 罐' +
         '\n雜草：地上 ' + G.ground.weed + '（草球 ' + G.ground.weedball + '）｜倉庫 ' + G.weedStock + ' 個｜空位 ' + G.storage.free + '（拔雜草要留 ' + CONFIG.weedKeepFree + '）' +
+        (G.sulfurNote ? '\n' + G.sulfurNote : '') +
         '\n島 ' + G.maps.current + '/' + G.maps.total + (G.expandMode ? '｜擴地模式中（腳本暫停）' : '') +
         '｜等耗材的機器人 ' + G.robotParts.total + ' 台' +
         '\n寵物：' + G.pets.dogs + ' 狗 ' + G.pets.cats + ' 貓｜餓著 ' + G.pets.hungry + '｜狗飼料 ' + G.pets.dogFood + '／貓飼料 ' + G.pets.catFood +
